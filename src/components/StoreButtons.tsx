@@ -1,13 +1,4 @@
-// Кнопки магазинов приложений с логотипами Apple и Google Play.
-import apkAsset from "@/assets/aquarius-apk.asset.json";
-
-// На боевом домене APK отдаёт сервер из /app/aquarius.apk,
-// в превью Lovable — файловое хранилище проекта.
-// Сервер рендерит страницу без window, поэтому по умолчанию — боевой путь.
-const APK_URL =
-  typeof window !== "undefined" && window.location.hostname.endsWith("lovable.app")
-    ? apkAsset.url
-    : "/app/aquarius.apk";
+// Кнопки App Store и RuStore с официальными логотипами.
 export function AppleLogo({ className }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>
@@ -16,13 +7,12 @@ export function AppleLogo({ className }: { className?: string }) {
   );
 }
 
-export function GooglePlayLogo({ className }: { className?: string }) {
+// Знак из официальной кнопки: https://www.rustore.ru/help/icons/logo-color-light.svg
+export function RuStoreLogo({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 24 26" className={className} aria-hidden>
-      <path d="M1.2.5 13.3 12.6 1.2 24.7c-.4-.3-.7-.8-.7-1.5V2c0-.7.3-1.2.7-1.5Z" fill="#00D7FE" />
-      <path d="m17.4 8.5-4.1 4.1L1.2.5c.4-.3 1-.3 1.6 0l14.6 8Z" fill="#00F076" />
-      <path d="M17.4 16.7 2.8 24.7c-.6.3-1.2.3-1.6 0l12.1-12.1 4.1 4.1Z" fill="#FF3A44" />
-      <path d="m22.3 11.2-4.9-2.7-4.1 4.1 4.1 4.1 4.9-2.7c1.2-.7 1.2-2.1 0-2.8Z" fill="#FFD500" />
+    <svg viewBox="8 8 24 24" className={className} aria-hidden>
+      <path d="M9.68808 30.3141C11.3762 32 14.0898 32 19.5209 32H20.4791C25.9102 32 28.6238 32 30.3119 30.3141C32 28.6282 32 25.912 32 20.4796V19.5204C32 14.088 32 11.3718 30.3119 9.68592C28.6238 8 25.9064 8 20.4791 8H19.5209C14.0898 8 11.3724 8 9.68808 9.68592C8 11.3756 8 14.0918 8 19.5204V20.4796C8 25.912 8 28.6282 9.68808 30.3141Z" fill="#0077FF" />
+      <path fillRule="evenodd" clipRule="evenodd" d="M26.5283 23.9528L24.9076 23.5482C24.713 23.492 24.5745 23.3159 24.567 23.1136L24.3649 17.1454C24.305 16.3549 23.7211 15.7255 23.1072 15.5419C23.0735 15.5307 23.0361 15.5419 23.0174 15.5756C22.9949 15.6056 23.0062 15.6468 23.0324 15.6693C23.1821 15.7854 23.6013 16.1676 23.6013 16.827V24.6309C23.6013 25.3839 22.8864 25.9384 22.1528 25.7548L20.5058 25.3427C20.3224 25.279 20.1952 25.1104 20.1914 24.9119L19.9893 18.9437C19.9294 18.1532 19.3455 17.5238 18.7317 17.3402C18.698 17.329 18.6606 17.3402 18.6418 17.3739C18.6194 17.4039 18.6306 17.4451 18.6568 17.4676C18.8065 17.5837 19.2257 17.9659 19.2257 18.6253V25.1292V26.4292C19.2257 27.1822 18.5146 27.7367 17.781 27.5531L13.1322 26.3917C12.4846 26.2306 12.0317 25.6499 12.0317 24.9868V17.1716C12.0317 16.4186 12.7429 15.8641 13.4765 16.0477L16.4073 16.7783V15.3696C16.4073 14.6165 17.1184 14.062 17.8521 14.2456L20.7828 14.9762V13.5675C20.7828 12.8145 21.494 12.26 22.2276 12.4436L26.8764 13.605C27.5239 13.7661 27.9768 14.3468 27.9768 15.0099V22.8251C27.9768 23.5781 27.2657 24.1326 26.532 23.949" fill="white" />
     </svg>
   );
 }
@@ -43,11 +33,13 @@ export function AppStoreButton({ className = "" }: { className?: string }) {
   );
 }
 
-export function GooglePlayButton({ className = "" }: { className?: string }) {
+export const RUSTORE_URL = "https://www.rustore.ru/catalog/app/ru.aquariuswash.app";
+
+export function RuStoreButton({ className = "" }: { className?: string }) {
   return (
-    <a href={APK_URL} download="aquarius.apk" className={`${BTN} ${className}`}>
-      <GooglePlayLogo className="h-6 w-6 shrink-0" />
-      <span className="flex flex-col text-left"><span className="text-[10px] font-normal">Скачать для</span>Android</span>
+    <a href={RUSTORE_URL} className={`${BTN} ${className}`}>
+      <RuStoreLogo className="h-6 w-6 shrink-0" />
+      <span className="flex flex-col text-left"><span className="text-[10px] font-normal">Скачать из</span>RuStore</span>
     </a>
   );
 }

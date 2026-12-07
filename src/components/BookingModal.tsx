@@ -1,5 +1,5 @@
 import { bookingDays, catalogDuration } from "@/lib/crm/booking-rules";
-import { AppStoreButton, GooglePlayButton } from "@/components/StoreButtons";
+import { AppStoreButton, RuStoreButton } from "@/components/StoreButtons";
 import { useEffect, useMemo, useState } from "react";
 import { aquarius_logo as logoAsset } from "@/assets/images";
 import { ArrowUpRight } from "lucide-react";
@@ -289,7 +289,7 @@ export function BookingModal({
               <p className="mt-3 border-t border-foreground/20 pt-3 text-sm">Бонусами можно оплатить до 20% мойки.</p>
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <AppStoreButton />
-                <GooglePlayButton />
+                <RuStoreButton />
               </div>
             </div>
           </div>
@@ -377,7 +377,7 @@ export function BookingModal({
                   <p className="mt-3 text-sm text-muted-foreground">Бонусами можно оплатить до 20% мойки.</p>
                   <div className="mt-3 flex flex-wrap gap-3">
                     <AppStoreButton />
-                    <GooglePlayButton />
+                    <RuStoreButton />
                   </div>
                 </div>
                 <div className="flex shrink-0 flex-col items-center gap-2">

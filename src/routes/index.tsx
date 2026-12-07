@@ -1,5 +1,5 @@
 import { CRM_PWA_LINKS, CRM_PWA_META } from "@/lib/crm/pwa-head";
-import { AppStoreButton, GooglePlayButton } from "@/components/StoreButtons";
+import { AppStoreButton, RuStoreButton } from "@/components/StoreButtons";
 import { AdminEntry } from "@/components/crm/AdminEntry";
 import { api } from "@/lib/crm/api";
 import { getAppHost } from "@/lib/crm/host.functions";
@@ -214,7 +214,7 @@ function AppPromo() {
           <p className="mt-4 text-xs">1 бонус — 1 ₽. Списание с первого визита.</p>
           <div className="mt-6 flex flex-wrap items-center gap-4 max-md:mt-4 max-md:grid max-md:grid-cols-2 max-md:gap-3">
             <AppStoreButton />
-            <GooglePlayButton />
+            <RuStoreButton />
             <ul className="space-y-1 text-sm max-md:hidden sm:border-l sm:border-border sm:pl-4">
               <li>Сохранённые автомобили</li>
               <li>Повтор прошлой мойки</li>
