@@ -157,3 +157,17 @@ describe("manual start", () => {
     expect(startWash({ ...(b as object), confirmed: false } as never).wash).toBe("scheduled");
   });
 });
+
+describe("свободное окно не пропадает", () => {
+  const at = (start: number, duration: number, box: 1 | 2) =>
+    ({ id: `w${start}${box}`, date: "2026-12-09", box, start, duration, wash: "scheduled" }) as unknown as Parameters<typeof smartSlots>[0][number];
+  it("оба бокса с 11:00 (40 и 50 мин): мойка 50 мин предлагается с утра", () => {
+    const starts = smartSlots([at(660, 40, 1), at(660, 50, 2)], "2026-12-09", 50).map((s) => s.start);
+    expect(starts).toContain(610);
+    expect(starts.filter((s) => s < 660).length).toBeGreaterThan(0);
+  });
+  it("оба бокса с 11:15: мойка 40 мин получает 10:35 — ровно к следующей записи", () => {
+    const starts = smartSlots([at(675, 60, 1), at(675, 60, 2)], "2026-12-09", 40).map((s) => s.start);
+    expect(starts).toContain(635);
+  });
+});
