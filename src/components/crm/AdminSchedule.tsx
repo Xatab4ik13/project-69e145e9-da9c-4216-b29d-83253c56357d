@@ -491,7 +491,7 @@ function BookingCard({ b, selected, onClick }: { b: Booking; selected: boolean; 
 function Legend() {
   const items = [
     { t: "Позвонить", c: "border-crm-alert-foreground bg-crm-alert" },
-    { t: "Не подтверждена", c: "border-crm-warn-foreground/60 bg-crm-warn" },
+    { t: "Не подтверждена", c: "border-crm-unconfirmed-foreground/70 bg-crm-unconfirmed" },
     { t: "Подтверждена", c: "border-crm/30 bg-crm-soft" },
     { t: "В работе", c: "border-crm bg-crm" },
     { t: "Готова · ждёт оплаты", c: "border-crm-money-foreground/60 bg-crm-money" },
@@ -524,7 +524,7 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, mobile = false }: { b: Boo
     b.wash === "done" ? "bg-crm-ok text-crm-ok-foreground"
     : b.wash === "in_progress" ? "bg-crm text-crm-foreground"
     : state === "call" ? "bg-crm-alert-foreground text-crm-foreground"
-    : b.confirmed ? "bg-crm-soft text-crm" : "bg-crm-warn text-crm-warn-foreground";
+    : b.confirmed ? "bg-crm-soft text-crm" : "bg-crm-unconfirmed text-crm-unconfirmed-foreground";
   const payTone =
     b.payment === "paid" ? "bg-crm-ok text-crm-ok-foreground"
     : b.payment === "awaiting" || b.wash === "done" ? "bg-crm-money text-crm-money-foreground"

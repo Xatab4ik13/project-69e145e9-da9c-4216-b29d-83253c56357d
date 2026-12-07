@@ -36,6 +36,8 @@
   --color-crm-surface: var(--crm-surface);
   --color-crm-warn: var(--crm-warn);
   --color-crm-warn-foreground: var(--crm-warn-foreground);
+  --color-crm-unconfirmed: var(--crm-unconfirmed);
+  --color-crm-unconfirmed-foreground: var(--crm-unconfirmed-foreground);
   --color-crm-ok: var(--crm-ok);
   --color-crm-ok-foreground: var(--crm-ok-foreground);
   --color-crm-alert: var(--crm-alert);
@@ -97,6 +99,8 @@
   --crm-surface: oklch(0.975 0.004 250);
   --crm-warn: oklch(0.95 0.05 75);
   --crm-warn-foreground: oklch(0.45 0.11 60);
+  --crm-unconfirmed: oklch(0.88 0.18 92);
+  --crm-unconfirmed-foreground: oklch(0.38 0.11 90);
   --crm-ok: oklch(0.95 0.04 150);
   --crm-ok-foreground: oklch(0.4 0.09 150);
   --crm-alert: oklch(0.955 0.035 20);
