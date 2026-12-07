@@ -213,7 +213,7 @@ export function smartSlots(
     return ok;
   });
   return sorted.flatMap((s) => {
-    const box = ([1, 2] as const).find((bx) => allowed[bx - 1].has(s));
+    const box = ([1, 2] as const).find((bx) => allowed[bx - 1]?.has(s));
     return box ? [{ start: s, box }] : [];
   });
 }
