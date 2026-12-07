@@ -137,10 +137,9 @@ describe("умные слоты записи", () => {
   it("шаг начала — 15 минут", () => {
     expect(smartSlots([], "2026-12-01", 40).slice(0, 3).map((s) => s.start)).toEqual([600, 615, 630]);
   });
-  it("прячет время, после которого остаётся окно короче 40 минут", () => {
+  it("показывает всё время, где машина помещается, без скрытия «дыр»", () => {
     const list = [busy(12 * 60, 60), busy(OPEN, CLOSE - OPEN, 2)];
-    // 13:15 оставит дыру 15 минут после 13:00
-    expect(smartSlots(list, "2026-12-01", 40).some((s) => s.start === 13 * 60 + 15)).toBe(false);
+    expect(smartSlots(list, "2026-12-01", 40).some((s) => s.start === 13 * 60 + 15)).toBe(true);
     expect(smartSlots(list, "2026-12-01", 40).some((s) => s.start === 13 * 60)).toBe(true);
   });
   it("резерв = время комплекса по классу + допуслуги", () => {
@@ -163,8 +162,8 @@ describe("свободное окно не пропадает", () => {
     ({ id: `w${start}${box}`, date: "2026-12-09", box, start, duration, wash: "scheduled" }) as unknown as Parameters<typeof smartSlots>[0][number];
   it("оба бокса с 11:00 (40 и 50 мин): мойка 50 мин предлагается с утра", () => {
     const starts = smartSlots([at(660, 40, 1), at(660, 50, 2)], "2026-12-09", 50).map((s) => s.start);
+    expect(starts).toContain(600);
     expect(starts).toContain(610);
-    expect(starts.filter((s) => s < 660).length).toBeGreaterThan(0);
   });
   it("оба бокса с 11:15: мойка 40 мин получает 10:35 — ровно к следующей записи", () => {
     const starts = smartSlots([at(675, 60, 1), at(675, 60, 2)], "2026-12-09", 40).map((s) => s.start);

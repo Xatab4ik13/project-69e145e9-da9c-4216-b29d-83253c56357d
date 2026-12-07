@@ -176,44 +176,22 @@ export function freeSlots(
 }
 
 /**
- * Smart start times: every 15 minutes, the exact end of each booking (a box frees up right after
- * a wash: 12:15 + 40 min → 12:55) and the time that finishes exactly when the next booking starts.
- * Inside one free window, times that leave an idle gap shorter than the shortest wash (before,
- * counting from opening, or after) are hidden only when that window has a time without such a gap:
- * if a car fits, at least one time is always offered.
+ * Start times: every 15 minutes, the exact end of each booking (12:15 + 40 min → 12:55) and the
+ * time that finishes exactly when the next booking starts. Every time where the car fits a free box
+ * is offered — nothing is hidden. `_minGap` is kept only for call compatibility.
  */
 export function smartSlots(
-  list: Booking[], date: string, duration: number, today?: string, nowMin = 0, minGap = 40, step = 15,
+  list: Booking[], date: string, duration: number, today?: string, nowMin = 0, _minGap = 40, step = 15,
 ): { start: number; box: 1 | 2 }[] {
   const day = list.filter((b) => b.date === date && b.wash !== "cancelled");
   const starts = new Set<number>();
   for (let s = OPEN_MIN; s <= CLOSE_MIN; s += step) starts.add(s);
   day.forEach((b) => { starts.add(b.start + b.duration); starts.add(b.start - duration); });
   starts.add(CLOSE_MIN - duration);
-  const sorted = [...starts].sort((a, b) => a - b).filter((s) =>
-    s >= OPEN_MIN && s + duration <= CLOSE_MIN && !(today && isPastSlot(date, s, today, nowMin)));
-  const allowed = ([1, 2] as const).map((box) => {
-    const inBox = day.filter((b) => b.box === box);
-    const windows = new Map<number, { s: number; clean: boolean }[]>();
-    for (const s of sorted) {
-      if (findConflict(inBox, { date, box, start: s, duration })) continue;
-      const prevEnd = Math.max(OPEN_MIN, ...inBox.map((b) => b.start + b.duration).filter((e) => e <= s));
-      const nextStart = Math.min(Infinity, ...inBox.map((b) => b.start).filter((st) => st >= s + duration));
-      const hasPrev = inBox.some((b) => b.start + b.duration <= s);
-      const before = hasPrev ? s - prevEnd : 0;
-      const after = nextStart === Infinity ? 0 : nextStart - (s + duration);
-      const clean = !(before > 0 && before < minGap) && !(after > 0 && after < minGap);
-      windows.set(prevEnd, [...(windows.get(prevEnd) ?? []), { s, clean }]);
-    }
-    const ok = new Set<number>();
-    windows.forEach((opts) => {
-      const keep = opts.some((o) => o.clean) ? opts.filter((o) => o.clean) : opts;
-      keep.forEach((o) => ok.add(o.s));
-    });
-    return ok;
-  });
-  return sorted.flatMap((s) => {
-    const box = ([1, 2] as const).find((bx) => allowed[bx - 1]?.has(s));
+  return [...starts].sort((a, b) => a - b).flatMap((s) => {
+    if (s < OPEN_MIN || s + duration > CLOSE_MIN) return [];
+    if (today && isPastSlot(date, s, today, nowMin)) return [];
+    const box = ([1, 2] as const).find((bx) => !findConflict(day, { date, box: bx, start: s, duration }));
     return box ? [{ start: s, box }] : [];
   });
 }
