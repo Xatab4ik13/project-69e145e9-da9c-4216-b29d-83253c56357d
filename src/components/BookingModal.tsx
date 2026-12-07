@@ -1,6 +1,7 @@
 import { bookingDays, catalogDuration } from "@/lib/crm/booking-rules";
 import { AppStoreButton, RuStoreButton } from "@/components/StoreButtons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ymGoal } from "@/lib/metrika";
 import { aquarius_logo as logoAsset } from "@/assets/images";
 import { ArrowUpRight } from "lucide-react";
 import { ArrowLeft, ArrowRight, CalendarDays, CalendarClock, Car, Check, ChevronDown, ChevronRight, Clock, MapPin, Phone, Search, X } from "lucide-react";
@@ -122,6 +123,12 @@ export function BookingModal({
   const [slotsTick, setSlotsTick] = useState(0);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState("");
+  // Metrika goals: opened on every open, slot once per booking attempt, confirmed once per created booking.
+  const slotGoalSent = useRef(false);
+  useEffect(() => { if (open) ymGoal("booking_opened"); }, [open]);
+  useEffect(() => {
+    if (slot && !slotGoalSent.current) { slotGoalSent.current = true; ymGoal("booking_slot_selected"); }
+  }, [slot]);
 
   const days = useMemo(() => bookingDays(new Date()), []);
   const day = days[dayIdx]!;
@@ -187,7 +194,7 @@ export function BookingModal({
       date: dayIso, start: h * 60 + m, car: car.name, carType: car.body, phone, packageName: pkgName,
       services: washLines.map(([name, price]) => ({ name, price })), extras, cls: car.cls,
     }).then(
-      () => setDone(true),
+      () => { setDone(true); slotGoalSent.current = false; ymGoal("booking_confirmed"); },
       (e: Error & { status?: number }) => {
         setSendError(e.message);
         // Someone took this time a moment earlier: drop the choice and show fresh free times.
@@ -478,7 +485,7 @@ export function BookingModal({
                       onChange={(e) => { setQuery(e.target.value); setListOpen(true); }}
                       onFocus={() => setListOpen(true)}
                       placeholder="Начните вводить марку или модель"
-                      className="min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted-foreground"
+                      className="ym-disable-keys min-w-0 flex-1 bg-transparent text-lg outline-none placeholder:text-muted-foreground"
                     />
                     <button type="button" onClick={() => setListOpen((o) => !o)} aria-label="Список автомобилей">
                       <ChevronDown className="h-6 w-6" />

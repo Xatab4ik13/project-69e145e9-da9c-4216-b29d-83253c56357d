@@ -39,3 +39,4 @@ use the editor.
 - CRM PWA is manifest + push-only service worker (public/push-sw.js, no caching), linked only in CRM route heads and registered only on crm.aquariuswash.ru; push uses self-hosted Web Push (VAPID env on server), reminder rules pure in src/lib/crm/crm-push.ts — so the site favicon and preview stay untouched.
 - App Store and RuStore links and buttons live in src/components/StoreButtons.tsx; use the same HTTPS store links everywhere so phones can open the store and other devices retain a web fallback.
 - Daily recurring expenses accrue by calendar date in src/lib/crm/finance.ts; payments use the existing finance_ops article and settle accrual without double-counting, while breakeven uses the full month's plan.
+- Yandex Metrika and Webmaster tag live in src/lib/metrika.ts, injected from __root head and skipped on the CRM host and /admin — so CRM staff traffic stays out of site stats.
