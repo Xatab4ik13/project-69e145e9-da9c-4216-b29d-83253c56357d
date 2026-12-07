@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { addDays, fmtDateLong, fmtDateShort, fmtTime, rub, total } from "@/lib/crm/logic";
 import {
-  WASHERS, VARIABLE_ARTICLES, articleStatus, daysInMonth, paidIn, summarize, washerLedger,
+  WASHERS, VARIABLE_ARTICLES, articleStatus, dailyArticleStatus, daysInMonth, paidIn, summarize, washerLedger,
   type FinOp, type Period, type PlanOverrides,
 } from "@/lib/crm/finance";
 import type { Booking } from "@/lib/crm/types";
@@ -50,6 +50,7 @@ export function AdminFinance(props: Props) {
 
   const s = useMemo(() => summarize(bookings, period, today, ops, overrides), [bookings, period.from, period.to, today, ops, overrides]);
   const articles = useMemo(() => articleStatus(month, ops, overrides), [month, ops, overrides]);
+  const dailyArticles = useMemo(() => dailyArticleStatus(view === "day" ? day.slice(0, 7) : month, view === "day" ? day : today, ops), [view, day, month, today, ops]);
   const washers = useMemo(() => washerLedger(bookings, ops, period, today), [bookings, ops, period.from, period.to, today]);
   const periodOps = useMemo(
     () => ops.filter((o) => o.date >= period.from && o.date <= (view === "month" ? end : period.to)).sort((a, b) => b.date.localeCompare(a.date)),
@@ -62,7 +63,7 @@ export function AdminFinance(props: Props) {
 
   const planTotal = articles.reduce((a, r) => a + r.plan, 0);
   const paidTotal = articles.reduce((a, r) => a + r.paid, 0);
-  const leftTotal = articles.reduce((a, r) => a + r.left, 0);
+  const leftTotal = [...articles, ...dailyArticles].reduce((a, r) => a + r.left, 0);
   const owedTotal = washers.reduce((a, w) => a + w.owed, 0);
   const openDay = (d: string) => { setDay(d); setView("day"); };
 
@@ -136,6 +137,21 @@ export function AdminFinance(props: Props) {
               </button>
             </div>
           ))}
+        </section>
+      )}
+
+      {dailyArticles.length > 0 && (
+        <section className="mt-3 rounded-xl border border-border bg-background p-4">
+          <h2 className="font-semibold">Постоянные ежедневные расходы</h2>
+          {dailyArticles.map((r) => (
+            <div key={r.id} className="mt-3 grid gap-3 md:grid-cols-[1.6fr_1fr_1fr_auto] md:items-center">
+              <div><span className="font-medium">{r.name}</span><p className="text-sm text-muted-foreground">{money(r.daily)} в день · с {fmtDateShort(r.from)}</p></div>
+              <div className="text-sm"><span className="text-muted-foreground">План на месяц </span>{money(r.plan)}<p><span className="text-muted-foreground">Начислено </span>{money(r.accrued)}</p></div>
+              <div className="text-sm"><span className="text-muted-foreground">Оплачено </span>{money(r.paid)}<p><span className="text-muted-foreground">Осталось </span>{money(r.left)}</p></div>
+              <button type="button" onClick={() => setDraft({ kind: "expense", article: r.id, amount: r.left })} className="min-h-11 rounded-lg border border-border px-3 font-semibold">Внести оплату</button>
+            </div>
+          ))}
+          <p className="mt-3 text-sm text-muted-foreground">Начисляется за каждый календарный день. В прибыли учитывается ежедневно, выплата не добавляет расход повторно.</p>
         </section>
       )}
 
@@ -214,7 +230,7 @@ export function AdminFinance(props: Props) {
         <OpForm
           draft={draft}
           today={today}
-          articles={[...articles.map((a) => ({ id: a.id, name: a.name })), ...VARIABLE_ARTICLES]}
+          articles={[...articles, ...dailyArticles].map((a) => ({ id: a.id, name: a.name })).concat(VARIABLE_ARTICLES)}
           onClose={() => setDraft(null)}
           onSave={(op) => { props.onAddOp(op); setDraft(null); }}
         />

@@ -26,6 +26,11 @@ export const MONTHLY_EXPENSES: ExpenseItem[] = [
   { id: "bank", name: "Банковское обслуживание", monthly: 950 },
 ];
 
+/** Calendar-day accrual; actual payments settle the article, not a second expense. */
+export const DAILY_EXPENSES = [
+  { id: "admin_salary", name: "Зарплата администратора", daily: 1500, from: "2026-12-07" },
+];
+
 /** Costs with no plan: they count only when the owner enters the paid bill, on its date. */
 export const VARIABLE_ARTICLES = [
   { id: "utilities", name: "Коммуналка" },
@@ -72,6 +77,36 @@ export const planFor = (month: string, overrides: PlanOverrides = {}): ExpenseIt
 const monthOf = (d: string) => d.slice(0, 7);
 const opsInMonth = (ops: FinOp[], month: string) => ops.filter((o) => monthOf(o.date) === month);
 
+export function dailyArticleStatus(month: string, through: string, ops: FinOp[] = []) {
+  const from = `${month}-01`;
+  const end = `${month}-${String(daysInMonth(from)).padStart(2, "0")}`;
+  return DAILY_EXPENSES.filter((i) => i.from <= end).map((i) => {
+    const start = i.from > from ? i.from : from;
+    const until = through < end ? through : end;
+    const plan = dateRange(start, end).length * i.daily;
+    const accrued = dateRange(start, until).length * i.daily;
+    const paid = ops.filter((o) => o.kind === "expense" && o.article === i.id && o.date >= from && o.date <= until)
+      .reduce((sum, o) => sum + o.amount, 0);
+    return { ...i, plan, accrued, paid, left: Math.max(0, accrued - paid) };
+  });
+}
+
+/** Attribute each day's cost incrementally, preventing salary payments being counted twice. */
+function dailyRowsForPeriod(p: Period, ops: FinOp[]) {
+  const rows = new Map<string, number>();
+  for (const date of dateRange(p.from, p.to)) {
+    const month = monthOf(date);
+    const current = dailyArticleStatus(month, date, ops);
+    const previous = dailyArticleStatus(month, addDays(date, -1), ops);
+    for (const r of current) {
+      const prev = previous.find((i) => i.id === r.id);
+      const value = Math.max(r.accrued, r.paid) - Math.max(prev?.accrued ?? 0, prev?.paid ?? 0);
+      if (value > 0) rows.set(r.name, (rows.get(r.name) ?? 0) + value);
+    }
+  }
+  return [...rows].map(([name, value]) => ({ name, value }));
+}
+
 /** Plan, paid and still due for every stable article of the month. */
 export function articleStatus(month: string, ops: FinOp[] = [], overrides: PlanOverrides = {}) {
   const mOps = opsInMonth(ops, month);
@@ -87,11 +122,12 @@ const articleCost = (r: { plan: number; paid: number }) => Math.max(r.plan, r.pa
 /** Stable articles land in full on the 1st; one-off expenses land on their own date. */
 export function fixedRowsForPeriod(p: Period, ops: FinOp[] = [], overrides: PlanOverrides = {}) {
   const rows = new Map<string, number>();
+  for (const r of dailyRowsForPeriod(p, ops)) rows.set(r.name, r.value);
   for (const d of dateRange(p.from, p.to)) {
     if (d.endsWith("-01"))
       for (const r of articleStatus(monthOf(d), ops, overrides)) rows.set(r.name, (rows.get(r.name) ?? 0) + articleCost(r));
   }
-  const stable = new Set(MONTHLY_EXPENSES.map((i) => i.id));
+  const stable = new Set([...MONTHLY_EXPENSES, ...DAILY_EXPENSES].map((i) => i.id));
   for (const o of ops)
     if (o.kind === "expense" && !(o.article && stable.has(o.article)) && o.date >= p.from && o.date <= p.to)
       rows.set(o.name, (rows.get(o.name) ?? 0) + o.amount);
@@ -232,7 +268,8 @@ export function summarize(
   const monthTax = (monthMethods.terminal + monthMethods.app) * TAX_RATE;
   const feeRate = monthRevenue ? monthFees / monthRevenue : 0;
   const taxRate = monthRevenue ? monthTax / monthRevenue : 0;
-  const monthFixed = monthlyFixedTotal(planFor(today.slice(0, 7), overrides));
+  const monthFixed = monthlyFixedTotal(planFor(today.slice(0, 7), overrides))
+    + dailyArticleStatus(today.slice(0, 7), today, ops).reduce((sum, r) => sum + Math.max(r.plan, r.paid), 0);
   const target = breakevenRevenue(monthFixed, feeRate, taxRate);
 
   return {

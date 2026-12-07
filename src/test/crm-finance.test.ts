@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACQUIRING_FEE, SBP_FEE, TAX_RATE, WASHERS, WASHER_SHARE,
-  articleStatus, breakevenRevenue, fixedForPeriod, washerLedger, type FinOp, monthlyFixedTotal, repeatVisits, summarize,
+  articleStatus, dailyArticleStatus, breakevenRevenue, fixedForPeriod, washerLedger, type FinOp, monthlyFixedTotal, repeatVisits, summarize,
 } from "@/lib/crm/finance";
 import { applyPayment, receivePayment } from "@/lib/crm/logic";
 import { HISTORY_BOOKINGS } from "@/lib/crm/mock";
@@ -172,5 +172,37 @@ describe("washerLedger", () => {
     const ops: FinOp[] = [{ id: "p", date: "2026-10-05", kind: "payout", washer: "Рома", name: "Выплата", amount: 1000 }];
     const roma = washerLedger(list, ops, oneDay, "2026-10-05").find((r) => r.washer === "Рома")!;
     expect(roma).toMatchObject({ earned: 3000, paid: 1000, owed: 2000 });
+  });
+});
+
+describe("daily administrator salary", () => {
+  it("starts on December 7, at 1500 per calendar day, including days with no orders", () => {
+    expect(fixedForPeriod({ from: "2026-12-02", to: "2026-12-06" })).toBe(0);
+    expect(fixedForPeriod({ from: "2026-12-07", to: "2026-12-07" })).toBe(1500);
+    expect(fixedForPeriod({ from: "2026-12-07", to: "2026-12-13" })).toBe(10500);
+    expect(summarize([], { from: "2026-12-07", to: "2026-12-07" }, "2026-12-07").profit).toBe(-1500);
+  });
+
+  it("plans 25 days in December and the actual number of calendar days in later months", () => {
+    expect(dailyArticleStatus("2026-12", "2026-12-07")[0]).toMatchObject({ daily: 1500, plan: 37500, accrued: 1500 });
+    expect(dailyArticleStatus("2027-01", "2027-01-31")[0]?.plan).toBe(46500);
+    expect(dailyArticleStatus("2027-02", "2027-02-28")[0]?.plan).toBe(42000);
+    expect(dailyArticleStatus("2028-02", "2028-02-29")[0]?.plan).toBe(43500);
+    expect(summarize([], { from: "2026-12-07", to: "2026-12-07" }, "2026-12-07").month.fixed).toBe(109905.5 + 37500);
+  });
+
+  it("settles salary payments without counting the same salary twice", () => {
+    const ops: FinOp[] = [{ id: "salary", date: "2026-12-08", kind: "expense", article: "admin_salary", name: "Зарплата администратора", amount: 1500 }];
+    expect(fixedForPeriod({ from: "2026-12-07", to: "2026-12-08" }, ops)).toBe(3000);
+    expect(dailyArticleStatus("2026-12", "2026-12-08", ops)[0]).toMatchObject({ accrued: 3000, paid: 1500, left: 1500 });
+    expect(dailyArticleStatus("2026-12", "2026-12-07", ops)[0]?.paid).toBe(0);
+  });
+
+  it("does not double-count an advance as the following days accrue", () => {
+    const ops: FinOp[] = [{ id: "salary", date: "2026-12-07", kind: "expense", article: "admin_salary", name: "Зарплата администратора", amount: 4500 }];
+    expect(fixedForPeriod({ from: "2026-12-07", to: "2026-12-07" }, ops)).toBe(4500);
+    expect(fixedForPeriod({ from: "2026-12-08", to: "2026-12-09" }, ops)).toBe(0);
+    expect(fixedForPeriod({ from: "2026-12-07", to: "2026-12-10" }, ops)).toBe(6000);
+    expect(fixedForPeriod({ from: "2026-12-31", to: "2027-01-02" })).toBe(109905.5 + 4500);
   });
 });
