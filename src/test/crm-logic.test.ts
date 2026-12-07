@@ -170,3 +170,17 @@ describe("свободное окно не пропадает", () => {
     expect(starts).toContain(635);
   });
 });
+
+import { finishTiming } from "@/lib/crm/logic";
+describe("мойка завершена раньше", () => {
+  const b = { date: "2026-12-09", start: 11 * 60, duration: 60 };
+  it("запись укорачивается до реального окончания, бокс освобождается", () => {
+    expect(finishTiming(b, 660, "2026-12-09", 11 * 60 + 35)).toEqual({ duration: 35, plannedDuration: 60, washMinutes: 35 });
+  });
+  it("записывается, сколько длилась мойка, считая от реального начала", () => {
+    expect(finishTiming(b, 650, "2026-12-09", 11 * 60 + 30).washMinutes).toBe(40);
+  });
+  it("мойка дольше плана не сдвигает расписание, но время записывается", () => {
+    expect(finishTiming(b, 660, "2026-12-09", 12 * 60 + 10)).toEqual({ duration: 60, washMinutes: 70 });
+  });
+});

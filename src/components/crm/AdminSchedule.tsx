@@ -574,7 +574,8 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, mobile = false }: { b: Boo
               <li key={s.name} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{s.name}</span><span className="shrink-0 whitespace-nowrap">{rub(s.price)}</span></li>
             ))}
           </ul>
-          <p className="mt-3 flex items-center gap-2"><Clock className="h-4 w-4" /> {b.duration} минут</p>
+          <p className="mt-3 flex items-center gap-2"><Clock className="h-4 w-4" /> {b.plannedDuration ?? b.duration} минут по плану</p>
+          {b.washMinutes != null && <p className="mt-1 flex items-center gap-2 font-semibold"><Check className="h-4 w-4" /> Мойка длилась {b.washMinutes} мин</p>}
         </div>
 
         <div className="mt-4 border-t border-border pt-4">

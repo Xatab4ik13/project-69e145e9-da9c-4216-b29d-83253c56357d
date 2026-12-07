@@ -196,6 +196,20 @@ export function smartSlots(
   });
 }
 
+/**
+ * Finishing a wash: the real length is end minus actual start, and a wash finished early today
+ * shortens the booking so the box is free for new bookings right away.
+ */
+export function finishTiming(
+  b: Pick<Booking, "date" | "start" | "duration">, startedMin: number | null, today: string, nowMin: number,
+): { duration: number; plannedDuration?: number; washMinutes?: number | undefined } {
+  const from = startedMin ?? b.start;
+  const washMinutes = b.date === today && nowMin > from ? nowMin - from : undefined;
+  if (b.date === today && nowMin > b.start && nowMin < b.start + b.duration)
+    return { duration: nowMin - b.start, plannedDuration: b.duration, washMinutes };
+  return { duration: b.duration, washMinutes };
+}
+
 /** App client: one action marks the car ready and issues the in-app invoice (push in future). */
 export function readyAndInvoice(b: Booking): Booking {
   if (b.wash !== "in_progress") return b;

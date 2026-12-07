@@ -32,6 +32,10 @@ export interface Booking {
   washer?: string;
   /** Bonuses the app client chose to pay with (1 bonus = 1 ₽), already off the money total. */
   bonus?: number;
+  /** Minutes the wash really took, set when it is finished. */
+  washMinutes?: number;
+  /** Planned length when an early finish shortened the booking. */
+  plannedDuration?: number;
 }
 
 export const SOURCE_LABEL: Record<BookingSource, string> = {

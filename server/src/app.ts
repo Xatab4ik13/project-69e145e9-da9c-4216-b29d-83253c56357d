@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { SQL } from "bun";
-import { checkTotal, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours } from "../../src/lib/crm/logic";
+import { checkTotal, finishTiming, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours } from "../../src/lib/crm/logic";
 import { MIN_WASH_MIN, catalogDuration } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
@@ -96,6 +96,7 @@ type Row = {
   id: string; date: string; box: number; start_min: number; duration: number; car: string; car_type: string; phone: string;
   source: Booking["source"]; package_name: string; services: Booking["services"] | string; wash: Booking["wash"]; confirmed: boolean;
   payment: Booking["payment"]; payment_method: Booking["paymentMethod"] | null; washer: string | null; bonus?: number | null;
+  started_min?: number | null; finished_min?: number | null; planned_duration?: number | null;
 };
 
 export const toBooking = (r: Row): Booking => ({
@@ -104,6 +105,8 @@ export const toBooking = (r: Row): Booking => ({
   services: typeof r.services === "string" ? JSON.parse(r.services) : r.services,
   wash: r.wash, confirmed: r.confirmed, payment: r.payment,
   ...(r.payment_method ? { paymentMethod: r.payment_method } : {}), ...(r.washer ? { washer: r.washer } : {}), ...(r.bonus ? { bonus: r.bonus } : {}),
+  ...(r.started_min != null && r.finished_min != null && r.finished_min > r.started_min ? { washMinutes: r.finished_min - r.started_min } : {}),
+  ...(r.planned_duration ? { plannedDuration: r.planned_duration } : {}),
 });
 
 export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => Date }) {
@@ -125,7 +128,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   /** Confirmed bookings start by themselves when their time comes. */
   const autoStart = async () => {
     const { today, nowMin } = now();
-    await sql`update bookings set wash = 'in_progress', updated_at = now()
+    await sql`update bookings set wash = 'in_progress', started_min = coalesce(started_min, start_min), updated_at = now()
       where wash = 'scheduled' and confirmed and (date < ${today} or (date = ${today} and start_min <= ${nowMin}))`;
   };
 
@@ -628,8 +631,19 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     };
     if (next.payment === "paid" && b.payment !== "paid" && (next.payment_method === "terminal" || next.payment_method === "cash") && !next.washer)
       return c.json({ error: "Укажите мойщика" }, 400);
+    const { today, nowMin } = now();
+    const c0 = cur as Row;
+    let started = c0.started_min ?? null, finished = c0.finished_min ?? null, duration = b.duration, planned = c0.planned_duration ?? null;
+    if (next.wash === "in_progress" && b.wash === "scheduled") started = b.date === today ? Math.min(nowMin, b.start) : b.start;
+    if (next.wash === "done" && b.wash === "in_progress") {
+      const t = finishTiming(b, started, today, nowMin);
+      duration = t.duration;
+      if (t.plannedDuration) planned = t.plannedDuration;
+      if (t.washMinutes) { started ??= b.start; finished = started + t.washMinutes; }
+    }
     const row = (await sql`update bookings set wash = ${next.wash}, confirmed = ${next.confirmed}, payment = ${next.payment},
-      payment_method = ${next.payment_method}, washer = ${next.washer}, updated_at = now() where id = ${id.data} returning *`.catch(overlapAsNull))?.[0];
+      payment_method = ${next.payment_method}, washer = ${next.washer}, started_min = ${started}, finished_min = ${finished},
+      duration = ${duration}, planned_duration = ${planned}, updated_at = now() where id = ${id.data} returning *`.catch(overlapAsNull))?.[0];
     if (!row) return c.json({ error: "Это время уже занято другой записью" }, 409);
     const updated = toBooking(row as Row);
     const event = eventForChange(b.wash, updated.wash);
