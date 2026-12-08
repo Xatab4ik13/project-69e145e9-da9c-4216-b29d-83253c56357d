@@ -272,7 +272,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
 
       {editing && (
         <EditBookingDialog
-          key={editing.id}
+          key={`edit-${editing.id}`}
           booking={editing}
           bookings={bookings}
           onClose={() => setEditingId(null)}
