@@ -594,8 +594,8 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, mobile = false }: 
             )}
           </div>
           <ul className="mt-2 space-y-1.5">
-            {b.services.map((s) => (
-              <li key={s.name} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{s.name}</span><span className="shrink-0 whitespace-nowrap">{rub(s.price)}</span></li>
+            {b.services.map((s, i) => (
+              <li key={`${i}-${s.name}`} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{s.name}</span><span className="shrink-0 whitespace-nowrap">{rub(s.price)}</span></li>
             ))}
           </ul>
           <p className="mt-3 flex items-center gap-2"><Clock className="h-4 w-4" /> {b.plannedDuration ?? b.duration} минут по плану</p>
