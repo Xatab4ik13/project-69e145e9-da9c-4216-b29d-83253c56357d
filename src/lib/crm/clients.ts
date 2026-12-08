@@ -159,7 +159,7 @@ export function carTypeForClass(carClass: CarClass): string {
   return (["", "Седан / хэтчбек", "Небольшой кроссовер", "Внедорожник", "Минивэн"] as const)[carClass];
 }
 
-function classFromCarType(carType: string): CarClass {
+export function classFromCarType(carType: string): CarClass {
   const t = carType.toLocaleLowerCase("ru");
   if (/минив|микроав/.test(t)) return 4;
   if (/внедорож/.test(t)) return 3;

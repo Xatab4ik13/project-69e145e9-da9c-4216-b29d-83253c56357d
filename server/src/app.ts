@@ -83,6 +83,12 @@ const patchSchema = z.object({
   washer: z.string().trim().min(1).max(60).nullable().optional(),
 });
 
+const serviceEditSchema = z.object({
+  duration: z.number().int().min(1).max(CLOSE_MIN - OPEN_MIN),
+  packageName: z.string().trim().min(1).max(120),
+  services: z.array(serviceLine).min(1).max(20),
+});
+
 const classValues = z.object({ price: z.number().int().min(0).max(1_000_000).nullable(), minutes: z.number().int().min(0).max(1440).nullable() });
 const catalogSchema = z.array(z.object({
   id: z.string().min(1).max(60),
@@ -96,12 +102,13 @@ type Row = {
   id: string; date: string; box: number; start_min: number; duration: number; car: string; car_type: string; phone: string;
   source: Booking["source"]; package_name: string; services: Booking["services"] | string; wash: Booking["wash"]; confirmed: boolean;
   payment: Booking["payment"]; payment_method: Booking["paymentMethod"] | null; washer: string | null; bonus?: number | null;
-  started_min?: number | null; finished_min?: number | null; planned_duration?: number | null;
+  started_min?: number | null; finished_min?: number | null; planned_duration?: number | null; cls?: 1 | 2 | 3 | 4 | null;
 };
 
 export const toBooking = (r: Row): Booking => ({
   id: r.id, date: r.date, box: r.box as 1 | 2, start: r.start_min, duration: r.duration, car: r.car, carType: r.car_type,
   phone: r.phone || undefined, source: r.source, packageName: r.package_name,
+  ...(r.cls ? { cls: r.cls } : {}),
   services: typeof r.services === "string" ? JSON.parse(r.services) : r.services,
   wash: r.wash, confirmed: r.confirmed, payment: r.payment,
   ...(r.payment_method ? { paymentMethod: r.payment_method } : {}), ...(r.washer ? { washer: r.washer } : {}), ...(r.bonus ? { bonus: r.bonus } : {}),
@@ -216,8 +223,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       const list = await dayBookings(tx, data.date);
       const box = smartSlots(list, data.date, duration, today, nowMin, MIN_WASH_MIN).find((sl) => sl.start === data.start)?.box;
       if (!box) return null;
-      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, phone, source, package_name, services, confirmed, bonus)
-        values (${data.date}, ${box}, ${data.start}, ${duration}, ${data.car}, ${data.carType}, ${data.phone}, ${source}, ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${source === "app"}, ${bonus})
+      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed, bonus)
+        values (${data.date}, ${box}, ${data.start}, ${duration}, ${data.car}, ${data.carType}, ${data.cls}, ${data.phone}, ${source}, ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${source === "app"}, ${bonus})
         returning *`;
       await rememberClient(tx, data.phone, data.car, data.carType, data.cls);
       return toBooking(row as Row);
@@ -490,7 +497,10 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const orderId = String(n.OrderId ?? ""), status = String(n.Status ?? "");
     const [p] = await sql`update payments set status = ${status}, updated_at = now() where order_id = ${orderId} returning booking_id, amount`;
     if (p && status === "CONFIRMED" && n.Success !== false && Number(n.Amount) === Number(p.amount)) {
-      await sql`update bookings set payment = 'paid', payment_method = 'app', updated_at = now() where id = ${p.booking_id} and payment <> 'paid'`;
+      // An old bank link must not settle an invoice whose services or bonuses changed after it was issued.
+      await sql`update bookings b set payment = 'paid', payment_method = 'app', updated_at = now()
+        where b.id = ${p.booking_id} and b.payment = 'awaiting'
+          and (coalesce((select sum((line ->> 'price')::int) from jsonb_array_elements(b.services) line), 0) - coalesce(b.bonus, 0)) * 100 = ${Number(p.amount)}`;
     }
     return c.text("OK");
   });
@@ -603,8 +613,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const created = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${data.date}))`;
       if (findConflict(await dayBookings(tx, data.date), { date: data.date, box: data.box, start: data.start, duration: data.duration })) return null;
-      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, phone, source, package_name, services)
-        values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb)
+      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services)
+        values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.cls ?? null}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb)
         returning *`;
       await rememberClient(tx, data.phone, data.car, data.carType, data.cls ?? null);
       return toBooking(row as Row);
@@ -613,6 +623,37 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     void notifyAll(sql, newBookingPush(created)).catch((e) => console.error("push", e));
     void notifyClient(sql, "created", created).catch((e) => console.error("rustore", e));
     return c.json({ booking: created }, 201);
+  });
+
+  /** Owner's rule: any unpaid booking can change package/services; an edited wash may overlap the next one. */
+  app.put("/crm/bookings/:id/services", async (c) => {
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    const data = await body(c, serviceEditSchema);
+    if (!id.success || !data) return c.json({ error: "Неверные данные" }, 400);
+    const result = await sql.begin(async (tx) => {
+      const [initial] = await tx`select date from bookings where id = ${id.data}`;
+      if (!initial) return "missing" as const;
+      await tx`select pg_advisory_xact_lock(hashtext(${initial.date}))`;
+      const [cur] = (await tx`select * from bookings where id = ${id.data} for update`) as Row[];
+      if (!cur) return "missing" as const;
+      const b = toBooking(cur);
+      if (b.payment === "paid" || b.wash === "cancelled") return "closed" as const;
+      if (!withinHours(b.start, data.duration)) return "time" as const;
+      if ((b.bonus ?? 0) > maxRedemption(checkTotal(data), Number.MAX_SAFE_INTEGER)) return "bonus" as const;
+      const conflict = findConflict(await dayBookings(tx, b.date), { date: b.date, box: b.box, start: b.start, duration: data.duration }, b.id);
+      const [row] = await tx`update bookings set duration = ${data.duration}, package_name = ${data.packageName},
+        services = ${JSON.stringify(data.services)}::text::jsonb, allow_overlap = ${Boolean(conflict)}, updated_at = now()
+        where id = ${id.data} returning *`;
+      const amount = (checkTotal(data) - (b.bonus ?? 0)) * 100;
+      if (b.payment === "awaiting") await tx`update payments set status = 'REPLACED', updated_at = now()
+        where booking_id = ${id.data} and amount <> ${amount} and status in ('NEW', 'FORM_SHOWED')`;
+      return toBooking(row as Row);
+    });
+    if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
+    if (result === "closed") return c.json({ error: "Оплаченную или отменённую запись нельзя редактировать" }, 409);
+    if (result === "time") return c.json({ error: "Мойка закончится после закрытия. Уменьшите длительность." }, 409);
+    if (result === "bonus") return c.json({ error: "При новой сумме выбранные бонусы превышают 20% чека. Увеличьте сумму услуг." }, 409);
+    return c.json({ booking: result });
   });
 
   app.patch("/crm/bookings/:id", async (c) => {

@@ -4,6 +4,7 @@ import { SQL } from "bun";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "../src/app";
+import { tbankToken } from "../src/tbank";
 
 const url = process.env.TEST_DATABASE_URL;
 const d = url ? describe : describe.skip;
@@ -24,7 +25,7 @@ d("Aquarius API", () => {
 
   beforeAll(async () => {
     await sql.unsafe("drop schema public cascade; create schema public;");
-    for (const f of ["001_init.sql", "002_no_overlap.sql", "003_finance.sql", "004_push.sql", "005_client_auth.sql", "006_client_cars.sql", "007_bonus.sql", "008_client_push.sql", "009_payments.sql", "010_clients.sql", "011_clients_no_name.sql", "012_client_push_platform.sql"]) await sql.unsafe(readFileSync(join(import.meta.dir, "..", "migrations", f), "utf8"));
+    for (const f of ["001_init.sql", "002_no_overlap.sql", "003_finance.sql", "004_push.sql", "005_client_auth.sql", "006_client_cars.sql", "007_bonus.sql", "008_client_push.sql", "009_payments.sql", "010_clients.sql", "011_clients_no_name.sql", "012_client_push_platform.sql", "013_wash_actual.sql", "014_edit_unpaid.sql"]) await sql.unsafe(readFileSync(join(import.meta.dir, "..", "migrations", f), "utf8"));
     const hash = await Bun.password.hash("secret123");
     await sql`insert into users (login, password_hash, role) values ('owner', ${hash}, 'owner'), ('admin', ${hash}, 'admin')`;
   });
@@ -131,6 +132,38 @@ d("Aquarius API", () => {
     expect((await conf.json()).booking.confirmed).toBe(true);
     const list = (await (await call("/crm/bookings?from=2026-11-20&to=2026-11-20", {}, cookie)).json()).bookings;
     expect(list.find((b: { id: string }) => b.id === booking.id).confirmed).toBe(true);
+  });
+
+  test("unpaid services can be edited across an overlap, but new bookings still cannot take that time", async () => {
+    const cookie = await login("admin");
+    const make = (start: number, duration = 60) => call("/crm/bookings", { method: "POST", body: JSON.stringify({
+      date: "2026-11-22", box: 1, start, duration, car: "Kia Rio", phone: "9001112233", packageName: "Комфорт",
+      services: [{ name: "Комплекс «Комфорт»", price: 1600 }] }) }, cookie);
+    const first = await (await make(12 * 60)).json();
+    expect((await make(13 * 60)).status).toBe(201);
+    expect((await call(`/crm/bookings/${first.booking.id}`, { method: "PATCH", body: JSON.stringify({ wash: "in_progress" }) }, cookie)).status).toBe(200);
+    const edited = await call(`/crm/bookings/${first.booking.id}/services`, { method: "PUT", body: JSON.stringify({
+      duration: 120, packageName: "Люкс", services: [{ name: "Комплекс «Люкс»", price: 1900 }, { name: "Антидождь", price: 2100 }] }) }, cookie);
+    expect(edited.status).toBe(200);
+    expect((await edited.json()).booking).toMatchObject({ duration: 120, packageName: "Люкс", wash: "in_progress" });
+    expect((await make(12 * 60 + 30, 30)).status).toBe(409);
+
+    await call(`/crm/bookings/${first.booking.id}`, { method: "PATCH", body: JSON.stringify({ wash: "done", payment: "awaiting", paymentMethod: "app" }) }, cookie);
+    const readyEdit = await call(`/crm/bookings/${first.booking.id}/services`, { method: "PUT", body: JSON.stringify({
+      duration: 100, packageName: "Комфорт", services: [{ name: "Комплекс «Комфорт»", price: 1600 }] }) }, cookie);
+    expect(readyEdit.status).toBe(200);
+    process.env.TBANK_TERMINAL_KEY = "test-terminal";
+    process.env.TBANK_PASSWORD = "test-password";
+    const notification: Record<string, unknown> = { TerminalKey: "test-terminal", Amount: 400000, OrderId: "old-service-price", Status: "CONFIRMED", Success: true };
+    notification.Token = tbankToken(notification, "test-password");
+    await sql`insert into payments (order_id, booking_id, amount) values ('old-service-price', ${first.booking.id}, 400000)`;
+    expect((await call("/payments/tbank/notify", { method: "POST", body: JSON.stringify(notification) })).status).toBe(200);
+    const [notPaidByOldLink] = await sql`select payment from bookings where id = ${first.booking.id}`;
+    expect(notPaidByOldLink.payment).toBe("awaiting");
+    await call(`/crm/bookings/${first.booking.id}`, { method: "PATCH", body: JSON.stringify({ payment: "paid" }) }, cookie);
+    const paidEdit = await call(`/crm/bookings/${first.booking.id}/services`, { method: "PUT", body: JSON.stringify({
+      duration: 60, packageName: "Стандарт", services: [{ name: "Комплекс «Стандарт»", price: 1200 }] }) }, cookie);
+    expect(paidEdit.status).toBe(409);
   });
 
   test("closing a wash with cash or terminal requires a washer", async () => {

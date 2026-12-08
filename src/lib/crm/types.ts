@@ -18,6 +18,8 @@ export interface Booking {
   duration: number;
   car: string;
   carType: string;
+  /** Exact class chosen from Cars Base, kept for correct later price edits. */
+  cls?: 1 | 2 | 3 | 4;
   /** 10 digits after +7 */
   phone?: string;
   source: BookingSource;

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight, Banknote, Bell, Building2, Calendar, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp,
-  Clock, CreditCard, HandCoins, LayoutDashboard, LogOut, Phone, Plus, Search, Smartphone, Star, User, Wallet, Wrench, X,
+  Clock, CreditCard, HandCoins, LayoutDashboard, LogOut, Pencil, Phone, Plus, Search, Smartphone, Star, User, Wallet, Wrench, X,
 } from "lucide-react";
 import { aquarius_logo as logo } from "@/assets/images";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -15,6 +15,7 @@ import { AdminNotifications } from "@/components/crm/AdminNotifications";
 import { AdminApp } from "@/components/crm/AdminApp";
 import { AdminWeekSchedule } from "@/components/crm/AdminWeekSchedule";
 import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIndicator";
+import { EditBookingDialog } from "@/components/crm/EditBookingDialog";
 import { MobileAdminHeader, MobileAdminNavigation, MobileSchedule } from "@/components/crm/MobileSchedule";
 import { TONE } from "@/components/crm/booking-tone";
 import { carTypeForClass } from "@/lib/crm/clients";
@@ -48,6 +49,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<"all" | BookingSource>("all");
   const [newOpen, setNewOpen] = useState<NewBookingInitial | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [section, setSection] = useState<AdminSection>(role === "owner" ? "dashboard" : "schedule");
   const [scheduleView, setScheduleView] = useState<"day" | "week">("day");
   const [loyaltyClientId, setLoyaltyClientId] = useState<string | null>(null);
@@ -119,6 +121,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   }, [load]);
 
   const selected = bookings.find((b) => b.id === selectedId) ?? null;
+  const editing = bookings.find((b) => b.id === editingId) ?? null;
   const update = (id: string, fn: (b: Booking) => Booking) => {
     const current = bookings.find((b) => b.id === id);
     if (!current) return;
@@ -249,6 +252,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onClose={() => setSelectedId(null)}
           onCancel={() => { update(selected.id, cancelBooking); setSelectedId(null); }}
           onUpdate={(fn) => update(selected.id, fn)}
+          onEdit={() => setEditingId(selected.id)}
         />
       )}
 
@@ -260,10 +264,25 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onClose={() => setMobileOrderOpen(false)}
           onCancel={() => { update(selected.id, cancelBooking); setMobileOrderOpen(false); }}
           onUpdate={(fn) => update(selected.id, fn)}
+          onEdit={() => setEditingId(selected.id)}
         />
       )}
 
       <MobileAdminNavigation section={section} onChange={changeSection} role={role} onLogout={onLogout} />
+
+      {editing && (
+        <EditBookingDialog
+          key={editing.id}
+          booking={editing}
+          bookings={bookings}
+          onClose={() => setEditingId(null)}
+          onSave={async (patch) => {
+            const saved = await api.editBookingServices(editing.id, patch);
+            setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
+            setEditingId(null);
+          }}
+        />
+      )}
 
       <NewBookingDialog
         open={!!newOpen}
@@ -511,7 +530,7 @@ function Legend() {
   );
 }
 
-function OrderPanel({ b, onClose, onCancel, onUpdate, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onUpdate: (fn: (b: Booking) => Booking) => void; mobile?: boolean }) {
+function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; mobile?: boolean }) {
   const { today, nowMin } = useWashClock();
   const [method, setMethod] = useState<PaymentMethod>(b.paymentMethod ?? "terminal");
   const [washer, setWasher] = useState<string | null>(b.washer ?? null);
@@ -568,7 +587,12 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, mobile = false }: { b: Boo
         </div>
 
         <div className="mt-4 border-t border-border pt-4">
-          <p className="text-base font-semibold">Услуги</p>
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-base font-semibold">Услуги</p>
+            {b.payment !== "paid" && b.wash !== "cancelled" && (
+              <button type="button" onClick={onEdit} className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-sm font-semibold hover:bg-muted"><Pencil className="h-4 w-4" />Редактировать</button>
+            )}
+          </div>
           <ul className="mt-2 space-y-1.5">
             {b.services.map((s) => (
               <li key={s.name} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{s.name}</span><span className="shrink-0 whitespace-nowrap">{rub(s.price)}</span></li>
