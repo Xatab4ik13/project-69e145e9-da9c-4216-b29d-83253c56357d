@@ -85,7 +85,7 @@ export function AdminDashboard({ bookings, ops, overrides, today }: DashProps) {
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto pb-4">
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <Metric label="Выручка" value={money(summary.revenue)} hint={`${summary.visits} оплаченных визитов`} Icon={Wallet} />
-          <Metric label="Расходы" value={money(summary.expenses)} hint={`постоянные ${money(summary.fixed)}`} Icon={TrendingDown} />
+          <Metric label="Расходы" value={money(summary.expenses)} hint={`постоянные ${money(summary.fixed)} · паркинг ${money(summary.parking)}`} Icon={TrendingDown} />
           <Metric
             label={summary.profit >= 0 ? "Прибыль" : "Убыток"}
             value={money(Math.abs(summary.profit))}
@@ -192,7 +192,7 @@ export function MobileDashboard({ bookings, ops, overrides, today }: DashProps) 
 
       <div className="mt-3 grid grid-cols-2 gap-3">
         <Metric label="Выручка" value={money(summary.revenue)} hint={`${summary.visits} визитов`} Icon={Wallet} />
-        <Metric label="Расходы" value={money(summary.expenses)} hint={`постоянные ${money(summary.fixed)}`} Icon={TrendingDown} />
+        <Metric label="Расходы" value={money(summary.expenses)} hint={`постоянные ${money(summary.fixed)} · паркинг ${money(summary.parking)}`} Icon={TrendingDown} />
         <Metric
           label={summary.profit >= 0 ? "Прибыль" : "Убыток"}
           value={money(Math.abs(summary.profit))}
@@ -327,6 +327,7 @@ function ExpenseRows({ summary, ops, overrides }: { summary: FinanceSummary; ops
   const rows = [
     ...fixedRowsForPeriod(summary.period, ops, overrides),
     { name: "Мойщики, 30%", value: summary.payroll },
+    { name: "Компенсация паркинга", value: summary.parking },
     { name: "Налог УСН, 6%", value: summary.tax },
     { name: "Эквайринг, 2,56%", value: summary.acquiring },
     { name: "СБП в приложении, 0,4%", value: summary.sbp },

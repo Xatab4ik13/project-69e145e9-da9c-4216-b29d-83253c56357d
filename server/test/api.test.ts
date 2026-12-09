@@ -25,7 +25,7 @@ d("Aquarius API", () => {
 
   beforeAll(async () => {
     await sql.unsafe("drop schema public cascade; create schema public;");
-    for (const f of ["001_init.sql", "002_no_overlap.sql", "003_finance.sql", "004_push.sql", "005_client_auth.sql", "006_client_cars.sql", "007_bonus.sql", "008_client_push.sql", "009_payments.sql", "010_clients.sql", "011_clients_no_name.sql", "012_client_push_platform.sql", "013_wash_actual.sql", "014_edit_unpaid.sql"]) await sql.unsafe(readFileSync(join(import.meta.dir, "..", "migrations", f), "utf8"));
+    for (const f of ["001_init.sql", "002_no_overlap.sql", "003_finance.sql", "004_push.sql", "005_client_auth.sql", "006_client_cars.sql", "007_bonus.sql", "008_client_push.sql", "009_payments.sql", "010_clients.sql", "011_clients_no_name.sql", "012_client_push_platform.sql", "013_wash_actual.sql", "014_edit_unpaid.sql", "015_phone_class_parking.sql"]) await sql.unsafe(readFileSync(join(import.meta.dir, "..", "migrations", f), "utf8"));
     const hash = await Bun.password.hash("secret123");
     await sql`insert into users (login, password_hash, role) values ('owner', ${hash}, 'owner'), ('admin', ${hash}, 'admin')`;
   });
@@ -178,6 +178,74 @@ d("Aquarius API", () => {
     const withWasher = await call(`/crm/bookings/${booking.id}`, { method: "PATCH", body: JSON.stringify({ payment: "paid", washer: "Рома" }) }, cookie);
     expect(withWasher.status).toBe(200);
     expect((await withWasher.json()).booking.washer).toBe("Рома");
+  });
+
+  test("phone can be corrected after payment, but a booking with bonuses cannot move to another client", async () => {
+    const cookie = await login("admin");
+    const res = await call("/crm/bookings", { method: "POST", body: JSON.stringify({
+      date: "2026-11-23", box: 1, start: 12 * 60, duration: 60, car: "Kia Rio", cls: 1, phone: "9006661111", packageName: "Стандарт",
+      services: [{ name: "Комплекс «Стандарт»", price: 1200 }] }) }, cookie);
+    const { booking } = await res.json();
+    await call(`/crm/bookings/${booking.id}`, { method: "PATCH", body: JSON.stringify({ wash: "done", payment: "paid", paymentMethod: "cash", washer: "Рома" }) }, cookie);
+    const changed = await call(`/crm/bookings/${booking.id}/phone`, { method: "PUT", body: JSON.stringify({ phone: "9006662222" }) }, cookie);
+    expect(changed.status).toBe(200);
+    expect((await changed.json()).booking.phone).toBe("9006662222");
+
+    const bonusRes = await call("/crm/bookings", { method: "POST", body: JSON.stringify({
+      date: "2026-11-23", box: 1, start: 13 * 60, duration: 60, car: "Kia Rio", cls: 1, phone: "9006663333", packageName: "Стандарт",
+      services: [{ name: "Комплекс «Стандарт»", price: 1200 }] }) }, cookie);
+    const bonusBooking = (await bonusRes.json()).booking;
+    await sql`update bookings set bonus = 100 where id = ${bonusBooking.id}`;
+    expect((await call(`/crm/bookings/${bonusBooking.id}/phone`, { method: "PUT", body: JSON.stringify({ phone: "9006664444" }) }, cookie)).status).toBe(409);
+  });
+
+  test("manual car class is remembered only for this client's car and reprices the next booking", async () => {
+    await sql`delete from price_catalog`;
+    const cookie = await login("admin");
+    const make = (date: string, phone = "9007771111", cls = 2, price = 1800) => call("/crm/bookings", { method: "POST", body: JSON.stringify({
+      date, box: 1, start: 12 * 60, duration: 50, car: "Haval Jolion", carType: "кроссовер", cls, phone, packageName: "Комфорт",
+      services: [{ name: "Комплекс «Комфорт»", price }] }) }, cookie);
+    const first = await (await make("2026-11-24")).json();
+    const edited = await call(`/crm/bookings/${first.booking.id}/services`, { method: "PUT", body: JSON.stringify({
+      duration: 60, packageName: "Комфорт", cls: 3, services: [{ name: "Комплекс «Комфорт»", price: 1900 }] }) }, cookie);
+    expect(edited.status).toBe(200);
+    const [saved] = await sql`select cls, class_override from client_cars where phone = '9007771111' and car = 'Haval Jolion'`;
+    expect(saved).toMatchObject({ cls: 3, class_override: true });
+
+    const next = await make("2026-11-25");
+    expect(next.status).toBe(201);
+    expect((await next.json()).booking).toMatchObject({ cls: 3, duration: 60, services: [{ name: "Комплекс «Комфорт»", price: 1900 }] });
+    const other = await make("2026-11-27", "9007772222");
+    expect((await other.json()).booking).toMatchObject({ cls: 2, duration: 50, services: [{ name: "Комплекс «Комфорт»", price: 1800 }] });
+  });
+
+  test("parking compensation takes exactly 100 ₽ off, replaces the old bank link and closes after payment", async () => {
+    const cookie = await login("admin");
+    const res = await call("/crm/bookings", { method: "POST", body: JSON.stringify({
+      date: "2026-11-26", box: 1, start: 12 * 60, duration: 60, car: "Kia Rio", cls: 1, phone: "9008881111", packageName: "Комфорт",
+      services: [{ name: "Комплекс «Комфорт»", price: 1800 }] }) }, cookie);
+    const { booking } = await res.json();
+    expect((await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: true }) }, cookie)).status).toBe(409);
+    await call(`/crm/bookings/${booking.id}`, { method: "PATCH", body: JSON.stringify({ wash: "done", payment: "awaiting", paymentMethod: "app" }) }, cookie);
+    await sql`insert into payments (order_id, booking_id, amount) values ('before-parking', ${booking.id}, 180000)`;
+    const enabled = await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: true }) }, cookie);
+    expect(enabled.status).toBe(200);
+    expect((await enabled.json()).booking.parking).toBe(100);
+    const [old] = await sql`select status from payments where order_id = 'before-parking'`;
+    expect(old.status).toBe("REPLACED");
+
+    process.env.TBANK_TERMINAL_KEY = "test-terminal";
+    process.env.TBANK_PASSWORD = "test-password";
+    const notification: Record<string, unknown> = { TerminalKey: "test-terminal", Amount: 180000, OrderId: "before-parking", Status: "CONFIRMED", Success: true };
+    notification.Token = tbankToken(notification, "test-password");
+    await call("/payments/tbank/notify", { method: "POST", body: JSON.stringify(notification) });
+    const [stillAwaiting] = await sql`select payment from bookings where id = ${booking.id}`;
+    expect(stillAwaiting.payment).toBe("awaiting");
+
+    await call(`/crm/bookings/${booking.id}`, { method: "PATCH", body: JSON.stringify({ payment: "paid", paymentMethod: "cash", washer: "Малик" }) }, cookie);
+    expect((await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: false }) }, cookie)).status).toBe(409);
+    const [paid] = await sql`select parking_compensation from bookings where id = ${booking.id}`;
+    expect(paid.parking_compensation).toBe(100);
   });
 });
 

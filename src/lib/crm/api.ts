@@ -35,7 +35,7 @@ export type NewBooking = Pick<Booking, "date" | "box" | "start" | "duration" | "
 export type ClientCar = { car: string; carType: string; cls: 1 | 2 | 3 | 4 | null };
 export type ClientHint = { phone: string; cars: ClientCar[] };
 export type BookingPatch = Partial<Pick<Booking, "wash" | "confirmed" | "payment">> & { paymentMethod?: Booking["paymentMethod"] | null; washer?: string | null };
-export type BookingServicesPatch = Pick<Booking, "duration" | "packageName" | "services">;
+export type BookingServicesPatch = Pick<Booking, "duration" | "packageName" | "services" | "cls"> & { cls: 1 | 2 | 3 | 4 };
 export type SiteBooking = { date: string; start: number; car: string; carType: string; phone: string; packageName: string; services: Booking["services"]; extras: string[]; cls: 1 | 2 | 3 | 4 };
 
 export type CarHit = { modelId: string; markId: string; name: string };
@@ -55,6 +55,10 @@ export const api = {
     request<{ booking: Booking }>(`/crm/bookings/${id}`, json("PATCH", patch)).then((r) => r.booking),
   editBookingServices: (id: string, patch: BookingServicesPatch) =>
     request<{ booking: Booking }>(`/crm/bookings/${id}/services`, json("PUT", patch)).then((r) => r.booking),
+  editBookingPhone: (id: string, phone: string) =>
+    request<{ booking: Booking }>(`/crm/bookings/${id}/phone`, json("PUT", { phone })).then((r) => r.booking),
+  setParkingCompensation: (id: string, enabled: boolean) =>
+    request<{ booking: Booking }>(`/crm/bookings/${id}/parking`, json("PUT", { enabled })).then((r) => r.booking),
   finance: () => request<{ ops: FinOp[]; overrides: PlanOverrides }>("/crm/finance"),
   addOp: ({ id: _id, ...op }: FinOp) => request<{ op: FinOp }>("/crm/finance/ops", json("POST", op)).then((r) => r.op),
   removeOp: (id: string) => request<{ ok: true }>(`/crm/finance/ops/${id}`, { method: "DELETE" }),

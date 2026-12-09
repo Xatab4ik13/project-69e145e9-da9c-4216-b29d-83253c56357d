@@ -6,6 +6,10 @@ const kia = MOCK_BOOKINGS.find((b) => b.id === "b3")!;
 
 describe("crm logic", () => {
   it("Kia Rio demo order totals 2 500 ₽", () => expect(total(kia)).toBe(2500));
+  it("компенсация паркинга уменьшает сумму к оплате ровно на 100 ₽", () => {
+    expect(total({ ...kia, bonus: 200, parking: 100 })).toBe(2200);
+    expect(total({ ...kia, bonus: 200 })).toBe(2300);
+  });
   it("detects overlap in the same box", () => {
     expect(findConflict(MOCK_BOOKINGS, { date: kia.date, box: 1, start: 16 * 60 + 30, duration: 40 })?.id).toBe("b3");
     expect(findConflict(MOCK_BOOKINGS, { date: kia.date, box: 2, start: 17 * 60, duration: 20 })).toBeUndefined();

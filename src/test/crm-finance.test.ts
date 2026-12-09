@@ -81,6 +81,15 @@ describe("summarize", () => {
     expect(s.profit).toBeCloseTo(8000 - (2400 + 51.2 + 20 + 420), 5);
   });
 
+  it("учитывает компенсацию паркинга отдельным расходом 100 ₽ по оплаченному заказу", () => {
+    const compensated = mk({ paymentMethod: "cash", services: [{ name: "a", price: 1800 }], parking: 100 });
+    const result = summarize([compensated], oneDay, "2026-10-05");
+    expect(result.revenue).toBe(1800);
+    expect(result.methods.cash).toBe(1700);
+    expect(result.parking).toBe(100);
+    expect(result.expenses).toBe(100 + 1800 * WASHER_SHARE);
+  });
+
   it("splits money by payment method and by washer", () => {
     expect(s.methods).toEqual({ cash: 1000, terminal: 2000, app: 5000 });
     expect(s.byWasher).toEqual({ "Рома": 1000, "Малик": 2000, "Сергей": 5000 });

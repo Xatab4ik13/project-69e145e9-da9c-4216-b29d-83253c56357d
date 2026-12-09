@@ -74,6 +74,10 @@ describe("app sign-in and bonus redemption", () => {
     const [c] = fromBookings([paid], [{ phone: "9001112233", activatedAt: "2026-11-01" }]);
     expect(c!.transactions.map((t) => t.amount).sort((a, b) => a - b)).toEqual([-400, 80, 200]);
   });
+  it("компенсация паркинга уменьшает базу начисления: 1 600 ₽ после бонусов и 100 ₽ паркинга дают 75", () => {
+    const [c] = fromBookings([{ ...paid, parking: 100 }], [{ phone: "9001112233", activatedAt: "2026-11-01" }]);
+    expect(c!.transactions.map((t) => t.amount).sort((a, b) => a - b)).toEqual([-400, 75, 200]);
+  });
   it("cancelled booking gives the bonuses back", () => {
     const [c] = fromBookings([{ ...paid, wash: "cancelled" }], [{ phone: "9001112233", activatedAt: "2026-11-01" }]);
     expect(c!.transactions.map((t) => t.amount)).toEqual([200]);
@@ -92,5 +96,6 @@ describe("client app notifications", () => {
     expect(eventForChange("scheduled", "cancelled")).toBe("cancelled");
     expect(eventForChange("scheduled", "in_progress")).toBeNull();
     expect(clientPush("ready", { id: "1", date: "2026-11-13", start: 720, car: "Kia Rio", services: [{ name: "x", price: 2000 }], bonus: 400 }).data["amount"]).toBe("1600");
+    expect(clientPush("ready", { id: "1", date: "2026-11-13", start: 720, car: "Kia Rio", services: [{ name: "x", price: 2000 }], bonus: 400, parking: 100 }).data["amount"]).toBe("1500");
   });
 });

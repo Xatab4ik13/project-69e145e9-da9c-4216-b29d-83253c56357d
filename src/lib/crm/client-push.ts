@@ -10,7 +10,7 @@ export type ClientPush = { title: string; body: string; data: Record<string, str
 const day = (date: string) => date.split("-").reverse().slice(0, 2).join(".");
 const rub = (n: number) => `${n.toLocaleString("ru-RU").replace(/\u00a0/g, " ")} ₽`;
 
-export function clientPush(event: ClientEvent, b: Pick<Booking, "id" | "date" | "start" | "car" | "services" | "bonus"> & { confirmed?: boolean }): ClientPush {
+export function clientPush(event: ClientEvent, b: Pick<Booking, "id" | "date" | "start" | "car" | "services" | "bonus" | "parking"> & { confirmed?: boolean }): ClientPush {
   const when = `${day(b.date)} в ${fmtTime(b.start)}`;
   const data = { event, bookingId: b.id };
   switch (event) {

@@ -107,7 +107,7 @@ export function AdminFinance(props: Props) {
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Доходы" value={money(s.revenue)} hint={`${s.visits} оплаченных заказов`} />
-        <Kpi label="Расходы" value={money(s.expenses)} hint={view === "month" ? `из них постоянные ${money(s.fixed)}` : "за день"} />
+        <Kpi label="Расходы" value={money(s.expenses)} hint={view === "month" ? `постоянные ${money(s.fixed)} · паркинг ${money(s.parking)}` : `паркинг ${money(s.parking)}`} />
         <Kpi label={s.profit >= 0 ? "Прибыль" : "Убыток"} value={money(Math.abs(s.profit))} tone={s.profit >= 0 ? "ok" : "alert"} />
         <Kpi label="Осталось заплатить" value={money(leftTotal + owedTotal)} hint={`счета ${money(leftTotal)} · мойщики ${money(owedTotal)}`} tone={leftTotal + owedTotal > 0 ? "alert" : "ok"} />
       </div>
@@ -177,10 +177,11 @@ export function AdminFinance(props: Props) {
           <Line name="Наличные" value={money(s.methods.cash)} />
           <Line name="Терминал" value={money(s.methods.terminal)} />
           <Line name="Приложение" value={money(s.methods.app)} />
-          <Line name="Всего пришло" value={money(s.revenue)} strong />
+          <Line name="Всего пришло" value={money(s.methods.cash + s.methods.terminal + s.methods.app)} strong />
           <Line name="Налог УСН, 6%" value={money(s.tax)} />
           <Line name="Эквайринг, 2,56%" value={money(s.acquiring)} />
           <Line name="СБП, 0,4%" value={money(s.sbp)} />
+          <Line name="Компенсация паркинга" value={money(s.parking)} />
         </section>
       </div>
 

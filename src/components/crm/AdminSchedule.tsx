@@ -16,9 +16,10 @@ import { AdminApp } from "@/components/crm/AdminApp";
 import { AdminWeekSchedule } from "@/components/crm/AdminWeekSchedule";
 import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIndicator";
 import { EditBookingDialog } from "@/components/crm/EditBookingDialog";
+import { EditPhoneDialog } from "@/components/crm/EditPhoneDialog";
 import { MobileAdminHeader, MobileAdminNavigation, MobileSchedule } from "@/components/crm/MobileSchedule";
 import { TONE } from "@/components/crm/booking-tone";
-import { carTypeForClass } from "@/lib/crm/clients";
+import { carTypeForClass, classFromCarType } from "@/lib/crm/clients";
 import type { Booking, BookingSource, PaymentMethod } from "@/lib/crm/types";
 import { METHOD_LABEL, SOURCE_LABEL, type CrmRole } from "@/lib/crm/types";
 import { SLOT_MIN, DEMO_TODAY, EXTRAS, PACKAGES } from "@/lib/crm/mock";
@@ -34,7 +35,7 @@ import {
   bookingState, STATE_LABEL, STATE_ACTION, isPastSlot, CUSTOM_PACKAGE_NAME, customServiceDetails, receivePayment,
 } from "@/lib/crm/logic";
 
-type NewBookingInitial = { box: 1 | 2; start: number; phone?: string; car?: string; carType?: string };
+type NewBookingInitial = { box: 1 | 2; start: number; phone?: string; car?: string; carType?: string; cls?: 1 | 2 | 3 | 4 };
 
 const PX_PER_MIN = 2;
 const HOURS = Array.from({ length: (CLOSE_MIN - OPEN_MIN) / 60 + 1 }, (_, i) => OPEN_MIN + i * 60);
@@ -50,6 +51,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const [source, setSource] = useState<"all" | BookingSource>("all");
   const [newOpen, setNewOpen] = useState<NewBookingInitial | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [phoneEditingId, setPhoneEditingId] = useState<string | null>(null);
   const [section, setSection] = useState<AdminSection>(role === "owner" ? "dashboard" : "schedule");
   const [scheduleView, setScheduleView] = useState<"day" | "week">("day");
   const [loyaltyClientId, setLoyaltyClientId] = useState<string | null>(null);
@@ -122,6 +124,11 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
 
   const selected = bookings.find((b) => b.id === selectedId) ?? null;
   const editing = bookings.find((b) => b.id === editingId) ?? null;
+  const phoneEditing = bookings.find((b) => b.id === phoneEditingId) ?? null;
+  const saveParking = async (id: string, enabled: boolean) => {
+    const saved = await api.setParkingCompensation(id, enabled);
+    setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
+  };
   const update = (id: string, fn: (b: Booking) => Booking) => {
     const current = bookings.find((b) => b.id === id);
     if (!current) return;
@@ -157,7 +164,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
             const car = client.cars.find((item) => item.primary) ?? client.cars[0];
             setSelectedId(null);
             setSection("schedule");
-            setNewOpen({ box: 1, start: 12 * 60, phone: client.phone, car: car?.name ?? "", carType: car ? carTypeForClass(car.carClass) : "Седан" });
+            setNewOpen({ box: 1, start: 12 * 60, phone: client.phone, car: car?.name ?? "", carType: car ? carTypeForClass(car.carClass) : "Седан", ...(car ? { cls: car.carClass } : {}) });
           }}
         />
       ) : section === "loyalty" ? <AdminLoyalty initialClientId={loyaltyClientId} bookings={financeBookings} today={today} /> : scheduleView === "week" ? (
@@ -253,6 +260,8 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onCancel={() => { update(selected.id, cancelBooking); setSelectedId(null); }}
           onUpdate={(fn) => update(selected.id, fn)}
           onEdit={() => setEditingId(selected.id)}
+          onEditPhone={() => setPhoneEditingId(selected.id)}
+          onParking={(enabled) => saveParking(selected.id, enabled)}
         />
       )}
 
@@ -265,6 +274,8 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onCancel={() => { update(selected.id, cancelBooking); setMobileOrderOpen(false); }}
           onUpdate={(fn) => update(selected.id, fn)}
           onEdit={() => setEditingId(selected.id)}
+          onEditPhone={() => setPhoneEditingId(selected.id)}
+          onParking={(enabled) => saveParking(selected.id, enabled)}
         />
       )}
 
@@ -280,6 +291,20 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
             const saved = await api.editBookingServices(editing.id, patch);
             setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
             setEditingId(null);
+          }}
+        />
+      )}
+
+      {phoneEditing && (
+        <EditPhoneDialog
+          key={`phone-${phoneEditing.id}`}
+          phone={phoneEditing.phone}
+          bonus={phoneEditing.bonus}
+          onClose={() => setPhoneEditingId(null)}
+          onSave={async (phone) => {
+            const saved = await api.editBookingPhone(phoneEditing.id, phone);
+            setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
+            setPhoneEditingId(null);
           }}
         />
       )}
@@ -530,10 +555,12 @@ function Legend() {
   );
 }
 
-function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; mobile?: boolean }) {
+function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, onEditPhone, onParking, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onParking: (enabled: boolean) => Promise<void>; mobile?: boolean }) {
   const { today, nowMin } = useWashClock();
   const [method, setMethod] = useState<PaymentMethod>(b.paymentMethod ?? "terminal");
   const [washer, setWasher] = useState<string | null>(b.washer ?? null);
+  const [parkingBusy, setParkingBusy] = useState(false);
+  const [actionError, setActionError] = useState("");
   const sum = total(b);
   const state = bookingState(b, today, nowMin);
   const StateIcon = TONE[state].Icon;
@@ -570,6 +597,10 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, mobile = false }: 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
         <p className="mt-3 text-2xl font-bold">{b.car}</p>
         <p className="text-muted-foreground">{b.carType} · Бокс {b.box}</p>
+        <div className="mt-1 flex items-center gap-2">
+          <span className="font-medium">Класс автомобиля: {CLASS_LABEL[b.cls ?? classFromCarType(b.carType)]}</span>
+          {b.payment !== "paid" && b.wash !== "cancelled" && <button type="button" aria-label="Изменить класс автомобиля" onClick={onEdit} className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-border hover:bg-muted"><Pencil className="h-4 w-4" /></button>}
+        </div>
         <p className="mt-3 flex items-center gap-2 text-base"><Calendar className="h-5 w-5" /> {fmtDateShort(b.date)} · {fmtTime(b.start)}–{fmtTime(b.start + b.duration)}</p>
         <div className="mt-3 grid grid-cols-[72px_1fr] items-center gap-y-1.5">
           <span className="text-muted-foreground">Мойка:</span>
@@ -582,7 +613,10 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, mobile = false }: 
         )}
 
         <div className="mt-4 space-y-2 border-t border-border pt-4">
-          <p><span className="text-muted-foreground">Телефон:</span> {b.phone ? <a href={`tel:+7${b.phone}`} className="text-crm">{fmtPhone(b.phone)}</a> : <span className="text-muted-foreground">не указан</span>}</p>
+          <div className="flex items-center gap-2">
+            <p><span className="text-muted-foreground">Телефон:</span> {b.phone ? <a href={`tel:+7${b.phone}`} className="text-crm">{fmtPhone(b.phone)}</a> : <span className="text-muted-foreground">не указан</span>}</p>
+            <button type="button" aria-label="Изменить телефон" onClick={onEditPhone} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border hover:bg-muted"><Pencil className="h-4 w-4" /></button>
+          </div>
           <p><span className="text-muted-foreground">Источник:</span> {SOURCE_LABEL[b.source].toLowerCase()}</p>
         </div>
 
@@ -598,6 +632,24 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, mobile = false }: 
               <li key={`${i}-${s.name}`} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{s.name}</span><span className="shrink-0 whitespace-nowrap">{rub(s.price)}</span></li>
             ))}
           </ul>
+          {(b.parking ?? 0) > 0 && <p className="mt-2 flex items-center justify-between gap-3 text-crm"><span>Компенсация за паркинг</span><span>−100 ₽</span></p>}
+          {b.wash === "done" && b.payment !== "paid" && (
+            <button
+              type="button"
+              aria-pressed={(b.parking ?? 0) > 0}
+              disabled={parkingBusy}
+              onClick={() => {
+                setParkingBusy(true);
+                setActionError("");
+                onParking(!b.parking).catch((e: Error) => setActionError(e.message)).finally(() => setParkingBusy(false));
+              }}
+              className={`mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 font-semibold disabled:opacity-50 ${b.parking ? "border-crm bg-crm-soft text-crm" : "border-border"}`}
+            >
+              {b.parking ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
+              {b.parking ? "Отменить компенсацию паркинга" : "Компенсация за паркинг · −100 ₽"}
+            </button>
+          )}
+          {actionError && <p role="alert" className="mt-2 text-sm text-destructive">{actionError}</p>}
           <p className="mt-3 flex items-center gap-2"><Clock className="h-4 w-4" /> {b.plannedDuration ?? b.duration} минут по плану</p>
           {b.washMinutes != null && <p className="mt-1 flex items-center gap-2 font-semibold"><Check className="h-4 w-4" /> Мойка длилась {b.washMinutes} мин</p>}
         </div>
@@ -747,7 +799,8 @@ function NewBookingDialog({
     if (open) {
       setSlot(null);
       setPhone(initial?.phone ?? ""); setCar(initial?.car ?? ""); setPkgName("Комфорт"); setExtras([]);
-      setCustomName(""); setCustomPrice(""); setCustomMinutes(""); setError(""); setCarPick(null); setHits(null);
+      setCustomName(""); setCustomPrice(""); setCustomMinutes(""); setError(""); setHits(null);
+      setCarPick(initial?.car && initial.cls ? { cls: initial.cls, body: initial.carType ?? "" } : null);
     }
   }, [open, initial]);
   useEffect(() => { if (open && !catalog) api.prices().then(setCatalog, () => {}); }, [open, catalog]);

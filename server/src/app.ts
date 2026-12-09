@@ -2,8 +2,8 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { SQL } from "bun";
-import { checkTotal, finishTiming, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours } from "../../src/lib/crm/logic";
-import { MIN_WASH_MIN, catalogDuration } from "../../src/lib/crm/booking-rules";
+import { checkTotal, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours } from "../../src/lib/crm/logic";
+import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
 import { carInfo, logoFile, searchCars } from "./carsbase";
@@ -87,6 +87,7 @@ const serviceEditSchema = z.object({
   duration: z.number().int().min(1).max(CLOSE_MIN - OPEN_MIN),
   packageName: z.string().trim().min(1).max(120),
   services: z.array(serviceLine).min(1).max(20),
+  cls: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
 });
 
 const classValues = z.object({ price: z.number().int().min(0).max(1_000_000).nullable(), minutes: z.number().int().min(0).max(1440).nullable() });
@@ -102,6 +103,7 @@ type Row = {
   id: string; date: string; box: number; start_min: number; duration: number; car: string; car_type: string; phone: string;
   source: Booking["source"]; package_name: string; services: Booking["services"] | string; wash: Booking["wash"]; confirmed: boolean;
   payment: Booking["payment"]; payment_method: Booking["paymentMethod"] | null; washer: string | null; bonus?: number | null;
+  parking_compensation?: number | null;
   started_min?: number | null; finished_min?: number | null; planned_duration?: number | null; cls?: 1 | 2 | 3 | 4 | null;
 };
 
@@ -112,6 +114,7 @@ export const toBooking = (r: Row): Booking => ({
   services: typeof r.services === "string" ? JSON.parse(r.services) : r.services,
   wash: r.wash, confirmed: r.confirmed, payment: r.payment,
   ...(r.payment_method ? { paymentMethod: r.payment_method } : {}), ...(r.washer ? { washer: r.washer } : {}), ...(r.bonus ? { bonus: r.bonus } : {}),
+  ...(r.parking_compensation ? { parking: r.parking_compensation } : {}),
   ...(r.started_min != null && r.finished_min != null && r.finished_min > r.started_min ? { washMinutes: r.finished_min - r.started_min } : {}),
   ...(r.planned_duration ? { plannedDuration: r.planned_duration } : {}),
 });
@@ -155,6 +158,13 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     return c.json({ catalog: row ? (typeof row.data === "string" ? JSON.parse(row.data) : row.data) : DEFAULT_SERVICE_CATALOG });
   });
 
+  const savedClassOverride = async (tx: SQL, rawPhone: string, rawCar: string) => {
+    const phone = rawPhone.replace(/\D/g, "").slice(-10), car = rawCar.trim();
+    if (phone.length !== 10 || !car) return null;
+    const [row] = await tx`select cls from client_cars where phone = ${phone} and lower(car) = lower(${car}) and class_override and cls is not null`;
+    return ([1, 2, 3, 4] as const).find((n) => n === Number(row?.cls)) ?? null;
+  };
+
   // ---------- автомобили (Cars Base) ----------
   app.get("/cars/search", async (c) => {
     const q = (c.req.query("q") ?? "").trim().slice(0, 60);
@@ -177,7 +187,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     if (!date.success) return c.json({ error: "Неверная дата" }, 400);
     const extras = (c.req.query("extras") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
     const clsNum = Number(c.req.query("cls") ?? 1);
-    const cls = ([1, 2, 3, 4] as const).find((n) => n === clsNum) ?? 1;
+    const requestedCls = ([1, 2, 3, 4] as const).find((n) => n === clsNum) ?? 1;
+    const cls = await savedClassOverride(sql, c.req.query("phone") ?? "", c.req.query("car") ?? "") ?? requestedCls;
     const duration = catalogDuration(await loadCatalog(), c.req.query("pkg") ?? "", extras, cls);
     const { today, nowMin } = now();
     if (date.data < today || date.data > addDays(today, BOOK_AHEAD_DAYS)) return c.json({ duration, slots: [] });
@@ -203,13 +214,20 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const evict = carToEvict(cars as { car: string; lastUsed: string }[], car);
     if (evict) await tx`delete from client_cars where phone = ${phone} and car = ${evict}`;
     const [row] = await tx`insert into client_cars (phone, car, car_type, cls) values (${phone}, ${car}, ${carType}, ${cls})
-      on conflict (phone, car) do update set car_type = excluded.car_type, cls = coalesce(excluded.cls, client_cars.cls), last_used_at = now()
-      returning id, car, car_type as "carType"`;
+      on conflict (phone, car) do update set car_type = excluded.car_type,
+        cls = case when client_cars.class_override then client_cars.cls else coalesce(excluded.cls, client_cars.cls) end,
+        last_used_at = now()
+      returning id, car, car_type as "carType", cls`;
     return row;
   };
   /** Creates a site/app booking in a free slot; null when the slot is gone, "bonus" when bonuses are not allowed. */
   const createPublicBooking = async (data: SiteData, source: "site" | "app", bonus = 0) => {
-    const duration = catalogDuration(await loadCatalog(), data.packageName, data.extras, data.cls);
+    const catalog = await loadCatalog();
+    const savedCls = await savedClassOverride(sql, data.phone, data.car);
+    if (savedCls) data = { ...data, cls: savedCls, services: data.services.map((line, index) => ({
+      ...line, price: classPrice(catalog, index === 0 ? data.packageName : line.name, savedCls, line.price),
+    })) };
+    const duration = catalogDuration(catalog, data.packageName, data.extras, data.cls);
     const { today, nowMin } = now();
     if (data.date > addDays(today, BOOK_AHEAD_DAYS) || isPastSlot(data.date, data.start, today, nowMin) || !withinHours(data.start, duration))
       return "time" as const;
@@ -417,15 +435,17 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       if (!row) return "missing" as const;
       const b = toBooking(row);
       if (b.wash === "cancelled" || b.payment === "paid") return "closed" as const;
-      const total = b.services.reduce((s, l) => s + l.price, 0);
+      const check = b.services.reduce((s, l) => s + l.price, 0);
       const available = (await bonusBalance(tx, phone)) + (b.bonus ?? 0);
-      if (data.bonus > maxRedemption(total, available)) return "bonus" as const;
+      if (data.bonus > maxRedemption(check, available)) return "bonus" as const;
+      if (check - data.bonus - (b.parking ?? 0) < 0) return "amount" as const;
       await tx`update bookings set bonus = ${data.bonus}, updated_at = now() where id = ${id}`;
-      return { bonus: data.bonus, toPay: total - data.bonus };
+      return { bonus: data.bonus, toPay: check - data.bonus - (b.parking ?? 0) };
     });
     if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
     if (result === "closed") return c.json({ error: "Запись уже оплачена или отменена" }, 409);
     if (result === "bonus") return c.json({ error: "Столько бонусов списать нельзя" }, 409);
+    if (result === "amount") return c.json({ error: "Бонусы и компенсация превышают сумму услуг" }, 409);
     return c.json({ ok: true, ...result });
   });
 
@@ -464,7 +484,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const b = toBooking(row);
     if (b.payment === "paid") return c.json({ error: "Запись уже оплачена" }, 409);
     if (b.payment !== "awaiting" || b.wash === "cancelled") return c.json({ error: "Счёт ещё не выставлен" }, 409);
-    const amount = (b.services.reduce((s, l) => s + l.price, 0) - (b.bonus ?? 0)) * 100;
+    const amount = total(b) * 100;
     if (amount <= 0) return c.json({ error: "Нечего оплачивать" }, 409);
     const [open] = await sql`select payment_url, payment_id, amount from payments
       where booking_id = ${id} and status in ('NEW', 'FORM_SHOWED') and amount = ${amount} and created_at > now() - interval '20 hours' order by created_at desc limit 1`;
@@ -500,7 +520,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       // An old bank link must not settle an invoice whose services or bonuses changed after it was issued.
       await sql`update bookings b set payment = 'paid', payment_method = 'app', updated_at = now()
         where b.id = ${p.booking_id} and b.payment = 'awaiting'
-          and (coalesce((select sum((line ->> 'price')::int) from jsonb_array_elements(b.services) line), 0) - coalesce(b.bonus, 0)) * 100 = ${Number(p.amount)}`;
+          and (coalesce((select sum((line ->> 'price')::int) from jsonb_array_elements(b.services) line), 0) - coalesce(b.bonus, 0) - coalesce(b.parking_compensation, 0)) * 100 = ${Number(p.amount)}`;
     }
     return c.text("OK");
   });
@@ -540,7 +560,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   app.get("/client/cars", async (c) => {
     const phone = await clientPhone(c);
     if (!phone) return noClient(c);
-    const cars = await sql`select id, car, car_type as "carType" from client_cars where phone = ${phone} order by created_at`;
+    const cars = await sql`select id, car, car_type as "carType", cls from client_cars where phone = ${phone} order by created_at`;
     return c.json({ cars, max: MAX_CLIENT_CARS });
   });
   app.post("/client/cars", async (c) => {
@@ -606,8 +626,17 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   });
 
   app.post("/crm/bookings", async (c) => {
-    const data = await body(c, crmBookingSchema);
+    let data = await body(c, crmBookingSchema);
     if (!data) return c.json({ error: "Проверьте данные записи" }, 400);
+    const savedCls = await savedClassOverride(sql, data.phone, data.car);
+    if (savedCls) {
+      const catalog = await loadCatalog();
+      const extraNames = data.services.slice(1).map((line) => line.name);
+      data = { ...data, cls: savedCls,
+        duration: PACKAGES.some((pkg) => pkg.name === data.packageName) ? catalogDuration(catalog, data.packageName, extraNames, savedCls) : data.duration,
+        services: data.services.map((line, index) => ({ ...line, price: classPrice(catalog, index === 0 ? data.packageName : line.name, savedCls, line.price) })),
+      };
+    }
     const { today, nowMin } = now();
     if (isPastSlot(data.date, data.start, today, nowMin) || !withinHours(data.start, data.duration)) return c.json({ error: "Это время недоступно" }, 409);
     const created = await sql.begin(async (tx) => {
@@ -640,11 +669,17 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       if (b.payment === "paid" || b.wash === "cancelled") return "closed" as const;
       if (!withinHours(b.start, data.duration)) return "time" as const;
       if ((b.bonus ?? 0) > maxRedemption(checkTotal(data), Number.MAX_SAFE_INTEGER)) return "bonus" as const;
+      if (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0) < 0) return "amount" as const;
       const conflict = findConflict(await dayBookings(tx, b.date), { date: b.date, box: b.box, start: b.start, duration: data.duration }, b.id);
-      const [row] = await tx`update bookings set duration = ${data.duration}, package_name = ${data.packageName},
+      const nextCls = data.cls ?? b.cls ?? null;
+      const [row] = await tx`update bookings set duration = ${data.duration}, package_name = ${data.packageName}, cls = ${nextCls},
         services = ${JSON.stringify(data.services)}::text::jsonb, allow_overlap = ${Boolean(conflict)}, updated_at = now()
         where id = ${id.data} returning *`;
-      const amount = (checkTotal(data) - (b.bonus ?? 0)) * 100;
+      if (data.cls && b.phone) {
+        await rememberClient(tx, b.phone, b.car, b.carType, data.cls);
+        await tx`update client_cars set class_override = true, cls = ${data.cls} where phone = ${b.phone} and lower(car) = lower(${b.car.trim()})`;
+      }
+      const amount = (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0)) * 100;
       if (b.payment === "awaiting") await tx`update payments set status = 'REPLACED', updated_at = now()
         where booking_id = ${id.data} and amount <> ${amount} and status in ('NEW', 'FORM_SHOWED')`;
       return toBooking(row as Row);
@@ -653,6 +688,54 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     if (result === "closed") return c.json({ error: "Оплаченную или отменённую запись нельзя редактировать" }, 409);
     if (result === "time") return c.json({ error: "Мойка закончится после закрытия. Уменьшите длительность." }, 409);
     if (result === "bonus") return c.json({ error: "При новой сумме выбранные бонусы превышают 20% чека. Увеличьте сумму услуг." }, 409);
+    if (result === "amount") return c.json({ error: "Бонусы и компенсация превышают новую сумму услуг." }, 409);
+    return c.json({ booking: result });
+  });
+
+  /** The phone identifies the client and may be corrected even after payment; bonuses cannot move to another phone. */
+  app.put("/crm/bookings/:id/phone", async (c) => {
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    const data = await body(c, z.object({ phone: phoneSchema }));
+    if (!id.success || !data) return c.json({ error: "Введите номер телефона полностью" }, 400);
+    const result = await sql.begin(async (tx) => {
+      const [row] = (await tx`select * from bookings where id = ${id.data} for update`) as Row[];
+      if (!row) return "missing" as const;
+      const b = toBooking(row);
+      if ((b.bonus ?? 0) > 0 && b.phone !== data.phone) return "bonus" as const;
+      const [oldCar] = await tx`select class_override from client_cars where phone = ${b.phone ?? ""} and lower(car) = lower(${b.car.trim()})`;
+      const [updated] = (await tx`update bookings set phone = ${data.phone}, updated_at = now() where id = ${id.data} returning *`) as Row[];
+      await rememberClient(tx, data.phone, b.car, b.carType, b.cls ?? null);
+      if (oldCar?.class_override && b.cls) await tx`update client_cars set class_override = true, cls = ${b.cls} where phone = ${data.phone} and lower(car) = lower(${b.car.trim()})`;
+      return toBooking(updated);
+    });
+    if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
+    if (result === "bonus") return c.json({ error: "По записи применены бонусы, поэтому изменить телефон нельзя" }, 409);
+    return c.json({ booking: result });
+  });
+
+  /** Optional fixed parking compensation at the payment stage; old bank links cannot settle the changed amount. */
+  app.put("/crm/bookings/:id/parking", async (c) => {
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    const data = await body(c, z.object({ enabled: z.boolean() }));
+    if (!id.success || !data) return c.json({ error: "Неверные данные компенсации" }, 400);
+    const result = await sql.begin(async (tx) => {
+      const [row] = (await tx`select * from bookings where id = ${id.data} for update`) as Row[];
+      if (!row) return "missing" as const;
+      const b = toBooking(row);
+      if (b.payment === "paid" || b.wash === "cancelled") return "closed" as const;
+      if (b.wash !== "done") return "stage" as const;
+      const parking = data.enabled ? PARKING_COMPENSATION : 0;
+      if (checkTotal(b) - (b.bonus ?? 0) - parking < 0) return "amount" as const;
+      const [updated] = (await tx`update bookings set parking_compensation = ${parking}, updated_at = now() where id = ${id.data} returning *`) as Row[];
+      const next = toBooking(updated);
+      if (b.payment === "awaiting") await tx`update payments set status = 'REPLACED', updated_at = now()
+        where booking_id = ${id.data} and amount <> ${total(next) * 100} and status in ('NEW', 'FORM_SHOWED')`;
+      return next;
+    });
+    if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
+    if (result === "closed") return c.json({ error: "После оплаты компенсацию изменить нельзя" }, 409);
+    if (result === "stage") return c.json({ error: "Компенсация доступна на этапе оплаты готовой мойки" }, 409);
+    if (result === "amount") return c.json({ error: "Компенсация больше оставшейся суммы к оплате" }, 409);
     return c.json({ booking: result });
   });
 

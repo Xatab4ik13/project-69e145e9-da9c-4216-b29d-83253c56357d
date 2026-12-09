@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { EditBookingDialog } from "@/components/crm/EditBookingDialog";
+import { EditPhoneDialog } from "@/components/crm/EditPhoneDialog";
 import { api } from "@/lib/crm/api";
 import { DEFAULT_SERVICE_CATALOG } from "@/lib/crm/services";
 import type { Booking } from "@/lib/crm/types";
@@ -23,6 +24,23 @@ const booking: Booking = {
   payment: "unpaid",
 };
 
+describe("телефон в карточке заказа", () => {
+  it("сохраняет исправленные 10 цифр номера", async () => {
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<EditPhoneDialog phone="9001112233" onClose={() => undefined} onSave={onSave} />);
+    const input = screen.getByLabelText("Новый телефон клиента");
+    fireEvent.change(input, { target: { value: "+7 (999) 555-44-33" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить телефон" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith("9995554433"));
+  });
+
+  it("не переносит запись с применёнными бонусами на другой номер", () => {
+    render(<EditPhoneDialog phone="9001112233" bonus={200} onClose={() => undefined} onSave={vi.fn()} />);
+    expect(screen.getByLabelText("Новый телефон клиента")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Сохранить телефон" })).toBeDisabled();
+  });
+});
+
 describe("редактирование мойки в работе", () => {
   it("добавляет услугу, её цену и дополнительное время", async () => {
     vi.spyOn(api, "prices").mockResolvedValue(DEFAULT_SERVICE_CATALOG);
@@ -37,6 +55,7 @@ describe("редактирование мойки в работе", () => {
       duration: 70,
       packageName: "Комфорт",
       services: [{ name: "Комплекс «Комфорт»", price: 1600 }, { name: "Антидождь", price: 2100 }],
+      cls: 1,
     }));
   });
 
@@ -51,5 +70,22 @@ describe("редактирование мойки в работе", () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     expect(onSave.mock.calls[0]?.[0].services).toContainEqual({ name: "Двухфазная мойка", price: 500 });
+  });
+
+  it("меняет класс и сразу пересчитывает цену и длительность комплекса", async () => {
+    vi.spyOn(api, "prices").mockResolvedValue(DEFAULT_SERVICE_CATALOG);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<EditBookingDialog booking={booking} bookings={[booking]} onClose={() => undefined} onSave={onSave} />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Сохранить изменения" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Класс автомобиля"), { target: { value: "3" } });
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить изменения" }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({
+      duration: 60,
+      packageName: "Комфорт",
+      services: [{ name: "Комплекс «Комфорт»", price: 1900 }],
+      cls: 3,
+    }));
   });
 });

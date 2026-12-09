@@ -22,6 +22,7 @@ export function EditBookingDialog({
 }) {
   const standard = PACKAGES.some((p) => p.name === booking.packageName);
   const [catalog, setCatalog] = useState<CatalogService[] | null>(null);
+  const [cls, setCls] = useState<1 | 2 | 3 | 4>(booking.cls ?? classFromCarType(booking.carType));
   const [pkgName, setPkgName] = useState(standard ? booking.packageName : CUSTOM_PACKAGE_NAME);
   const [extras, setExtras] = useState<string[]>(() => booking.services.slice(1).map((s) => s.name));
   const [customName, setCustomName] = useState(standard ? "" : booking.services[0]?.name ?? "");
@@ -32,7 +33,6 @@ export function EditBookingDialog({
 
   useEffect(() => { api.prices().then(setCatalog, () => setError("Не удалось загрузить актуальный прайс.")); }, []);
 
-  const cls = booking.cls ?? classFromCarType(booking.carType);
   const isCustom = pkgName === CUSTOM_PACKAGE_NAME;
   const pkg = PACKAGES.find((p) => p.name === pkgName);
   const extraOptions = [...EXTRAS, ...booking.services.slice(1).filter((line) => !EXTRAS.some((e) => e.name === line.name)).map((line) => ({ ...line, minutes: 0 }))];
@@ -53,7 +53,7 @@ export function EditBookingDialog({
     if (booking.start + duration > 22 * 60) return setError("Мойка закончится после закрытия в 22:00. Уменьшите длительность.");
     setBusy(true);
     setError("");
-    onSave({ duration, packageName: isCustom ? custom.packageName : pkg?.name ?? "", services })
+    onSave({ duration, packageName: isCustom ? custom.packageName : pkg?.name ?? "", services, cls })
       .catch((e: Error) => setError(e.message))
       .finally(() => setBusy(false));
   };
@@ -64,7 +64,14 @@ export function EditBookingDialog({
       <DialogContent className="left-0 top-0 h-[100dvh] max-w-none translate-x-0 translate-y-0 gap-5 overflow-y-auto rounded-none p-5 pt-6 sm:left-[50%] sm:top-[50%] sm:h-auto sm:max-h-[90vh] sm:max-w-md sm:translate-x-[-50%] sm:translate-y-[-50%] sm:gap-4 sm:rounded-lg sm:p-6">
         <DialogHeader className="pr-12 text-left sm:pr-0"><DialogTitle className="text-xl leading-tight sm:text-lg">Редактировать мойку</DialogTitle></DialogHeader>
         <div className="space-y-4 pb-4 text-base sm:space-y-3 sm:pb-0 sm:text-sm">
-          <p className="rounded-lg bg-muted px-3 py-2 text-muted-foreground">{booking.car} · {CLASS_LABEL[cls]} класс<br />{fmtTime(booking.start)} · Бокс {booking.box}</p>
+          <p className="rounded-lg bg-muted px-3 py-2 text-muted-foreground">{booking.car}<br />{fmtTime(booking.start)} · Бокс {booking.box}</p>
+          <label className="block">
+            <span className="mb-1 block text-muted-foreground">Класс автомобиля</span>
+            <select aria-label="Класс автомобиля" className={field} value={cls} onChange={(e) => setCls(Number(e.target.value) as 1 | 2 | 3 | 4)}>
+              {([1, 2, 3, 4] as const).map((value) => <option key={value} value={value}>{CLASS_LABEL[value]} класс</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-muted-foreground">Новый класс запомнится для этой машины клиента. Цена и время пересчитаются по прайсу.</span>
+          </label>
           <select aria-label="Комплекс мойки" className={field} value={pkgName} onChange={(e) => setPkgName(e.target.value)}>
             {PACKAGES.map((p) => <option key={p.name} value={p.name}>{p.name} · {rub(classPrice(catalog, p.name, cls, p.price))}</option>)}
             <option value={CUSTOM_PACKAGE_NAME}>{CUSTOM_PACKAGE_NAME}</option>

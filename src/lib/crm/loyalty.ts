@@ -93,7 +93,7 @@ export interface LoyaltyAccount { phone: string; activatedAt: string }
  * money part for 12 months; bonuses used on a non-cancelled booking are redeemed.
  */
 export function loyaltyFromBookings(
-  bookings: { id: string; date: string; phone?: string; wash: string; payment: PaymentStatus; services: { price: number }[]; bonus?: number }[],
+  bookings: { id: string; date: string; phone?: string; wash: string; payment: PaymentStatus; services: { price: number }[]; bonus?: number; parking?: number }[],
   accounts: LoyaltyAccount[] = [],
 ): LoyaltyClient[] {
   const byPhone = new Map<string, LoyaltyClient>();
@@ -116,7 +116,7 @@ export function loyaltyFromBookings(
     if (bonus > 0) get(phone).transactions.push({ id: `redeem-${b.id}`, type: "redemption", amount: -bonus, date: b.date, description: "Оплата мойки бонусами" });
     if (b.payment !== "paid") continue;
     const client = get(phone);
-    const paid = b.services.reduce((s, l) => s + l.price, 0) - bonus;
+    const paid = b.services.reduce((s, l) => s + l.price, 0) - bonus - (b.parking ?? 0);
     client.visits += 1;
     client.totalSpent += paid;
     if (!client.lastVisit || b.date > client.lastVisit) client.lastVisit = b.date;

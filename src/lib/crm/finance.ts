@@ -1,5 +1,5 @@
 import type { Booking } from "./types";
-import { CLOSE_MIN, OPEN_MIN, addDays, total } from "./logic";
+import { CLOSE_MIN, OPEN_MIN, addDays, checkTotal, total } from "./logic";
 
 /** Three washers; each gets 30% of the revenue of his own orders. */
 export const WASHERS = ["Рома", "Малик", "Сергей"] as const;
@@ -140,7 +140,8 @@ export const fixedForPeriod = (p: Period, ops: FinOp[] = [], overrides: PlanOver
 export const paidIn = (list: Booking[], p: Period) =>
   list.filter((b) => inPeriod(b, p) && b.payment === "paid");
 
-export const revenueOf = (list: Booking[]) => list.reduce((s, b) => s + total(b), 0);
+/** Gross service revenue after bonuses; parking compensation is reported separately as an expense, not deducted twice. */
+export const revenueOf = (list: Booking[]) => list.reduce((s, b) => s + checkTotal(b) - (b.bonus ?? 0), 0);
 
 export interface MethodTotals {
   cash: number;
@@ -205,6 +206,8 @@ export interface FinanceSummary {
   visits: number;
   avgCheck: number;
   fixed: number;
+  /** Parking compensation on paid bookings, shown as its own expense article. */
+  parking: number;
   payroll: number;
   acquiring: number;
   sbp: number;
@@ -258,7 +261,8 @@ export function summarize(
   const sbp = methods.app * SBP_FEE;
   const tax = (methods.terminal + methods.app) * TAX_RATE;
   const fixed = fixedForPeriod(p, ops, overrides);
-  const expenses = fixed + payroll + acquiring + sbp + tax;
+  const parking = paid.reduce((sum, b) => sum + (b.parking ?? 0), 0);
+  const expenses = fixed + parking + payroll + acquiring + sbp + tax;
 
   const monthPeriod: Period = { from: `${today.slice(0, 7)}-01`, to: today };
   const monthPaid = paidIn(list, monthPeriod);
@@ -278,6 +282,7 @@ export function summarize(
     visits: paid.length,
     avgCheck: paid.length ? revenue / paid.length : 0,
     fixed,
+    parking,
     payroll,
     acquiring,
     sbp,

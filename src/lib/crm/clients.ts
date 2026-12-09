@@ -182,7 +182,7 @@ export function clientsFromBookings(bookings: Booking[], today: string): CrmClie
     const list = (cars[b.phone] ??= []);
     const name = b.car.trim();
     if (name && !list.some((c) => c.name.toLocaleLowerCase("ru") === name.toLocaleLowerCase("ru"))) {
-      list.push({ id: `${b.phone}-${list.length}`, name, carClass: classFromCarType(b.carType ?? ""), primary: list.length === 0 });
+      list.push({ id: `${b.phone}-${list.length}`, name, carClass: b.cls ?? classFromCarType(b.carType ?? ""), primary: list.length === 0 });
     }
     first[b.phone] = b.date;
   }
