@@ -28,6 +28,11 @@ export function EditBookingDialog({
   const [customName, setCustomName] = useState(standard ? "" : booking.services[0]?.name ?? "");
   const [customPrice, setCustomPrice] = useState(standard ? "" : String(booking.services[0]?.price ?? ""));
   const [customMinutes, setCustomMinutes] = useState(standard ? "" : String(booking.plannedDuration ?? booking.duration));
+  const [customExtras, setCustomExtras] = useState<{ name: string; price: number }[]>(() =>
+    booking.services.slice(1).filter((line) => !EXTRAS.some((e) => e.name === line.name)),
+  );
+  const [customExtraName, setCustomExtraName] = useState("");
+  const [customExtraPrice, setCustomExtraPrice] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -35,7 +40,7 @@ export function EditBookingDialog({
 
   const isCustom = pkgName === CUSTOM_PACKAGE_NAME;
   const pkg = PACKAGES.find((p) => p.name === pkgName);
-  const extraOptions = [...EXTRAS, ...booking.services.slice(1).filter((line) => !EXTRAS.some((e) => e.name === line.name)).map((line) => ({ ...line, minutes: 0 }))];
+  const extraOptions = [...EXTRAS, ...customExtras.map((line) => ({ ...line, minutes: 0 }))];
   const chosenExtras = extraOptions.filter((e) => extras.includes(e.name));
   const customPriceValue = Number(customPrice);
   const custom = customServiceDetails(customName, customPriceValue, Number(customMinutes));
@@ -45,6 +50,21 @@ export function EditBookingDialog({
     : [];
   const duration = isCustom ? custom.duration : pkg ? catalogDuration(catalog, pkg.name, chosenExtras.map((e) => e.name), cls) : 0;
   const conflict = duration > 0 ? findConflict(bookings, { date: booking.date, box: booking.box, start: booking.start, duration }, booking.id) : undefined;
+
+  const addCustomExtra = () => {
+    const name = customExtraName.trim();
+    const price = Number(customExtraPrice);
+    if (!name) return setError("Укажите название дополнительной услуги.");
+    if (!Number.isInteger(price) || price <= 0) return setError("Укажите цену дополнительной услуги в рублях.");
+    if (extraOptions.some((line) => line.name.toLocaleLowerCase() === name.toLocaleLowerCase())) {
+      return setError("Такая услуга уже есть в списке.");
+    }
+    setCustomExtras((list) => [...list, { name, price }]);
+    setExtras((list) => [...list, name]);
+    setCustomExtraName("");
+    setCustomExtraPrice("");
+    setError("");
+  };
 
   const submit = () => {
     if (isCustom && !customName.trim()) return setError("Укажите название услуги.");
@@ -83,16 +103,26 @@ export function EditBookingDialog({
               <input aria-label="Время услуги в минутах" type="text" inputMode="numeric" className={field} placeholder="Время, минут" value={customMinutes} onChange={(e) => setCustomMinutes(e.target.value.replace(/\D/g, "").slice(0, 4))} />
             </div>
           ) : (
-            <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
-              {extraOptions.map((e) => {
-                const on = extras.includes(e.name);
-                return (
-                  <button key={e.name} type="button" aria-pressed={on} onClick={() => setExtras((list) => on ? list.filter((x) => x !== e.name) : [...list, e.name])}
-                    className={`min-h-12 rounded-xl border px-4 py-3 text-left text-sm sm:min-h-0 sm:rounded-full sm:px-3 sm:py-1 sm:text-xs ${on ? "border-crm bg-crm-soft text-crm" : "border-border"}`}>
-                    {e.name} · {rub(classPrice(catalog, e.name, cls, e.price))}{e.minutes ? ` +${e.minutes} мин` : ""}
-                  </button>
-                );
-              })}
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+                {extraOptions.map((e) => {
+                  const on = extras.includes(e.name);
+                  return (
+                    <button key={e.name} type="button" aria-pressed={on} onClick={() => setExtras((list) => on ? list.filter((x) => x !== e.name) : [...list, e.name])}
+                      className={`min-h-12 rounded-xl border px-4 py-3 text-left text-sm sm:min-h-0 sm:rounded-full sm:px-3 sm:py-1 sm:text-xs ${on ? "border-crm bg-crm-soft text-crm" : "border-border"}`}>
+                      {e.name} · {rub(classPrice(catalog, e.name, cls, e.price))}{e.minutes ? ` +${e.minutes} мин` : ""}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="rounded-xl border border-border p-3">
+                <p className="mb-2 font-medium">Свой доп без добавочного времени</p>
+                <div className="grid gap-2 sm:grid-cols-[1fr_120px]">
+                  <input aria-label="Название своего допа" className={field} placeholder="Например, удаление битума" maxLength={120} value={customExtraName} onChange={(e) => setCustomExtraName(e.target.value)} />
+                  <input aria-label="Цена своего допа" type="text" inputMode="numeric" className={field} placeholder="Цена, ₽" value={customExtraPrice} onChange={(e) => setCustomExtraPrice(e.target.value.replace(/\D/g, "").slice(0, 7))} />
+                </div>
+                <button type="button" onClick={addCustomExtra} className="mt-2 min-h-12 w-full rounded-xl border border-crm px-4 py-3 font-semibold text-crm sm:min-h-0 sm:rounded-lg sm:py-2 sm:text-sm">Добавить доп</button>
+              </div>
             </div>
           )}
           <p className="text-muted-foreground">Длительность: <b className="text-foreground">{duration > 0 ? `${duration} минут` : "—"}</b></p>

@@ -59,6 +59,25 @@ describe("редактирование мойки в работе", () => {
     }));
   });
 
+  it("добавляет свой доп с ценой и не увеличивает длительность мойки", async () => {
+    vi.spyOn(api, "prices").mockResolvedValue(DEFAULT_SERVICE_CATALOG);
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(<EditBookingDialog booking={booking} bookings={[booking]} onClose={() => undefined} onSave={onSave} />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Сохранить изменения" })).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Название своего допа"), { target: { value: "Удаление битума" } });
+    fireEvent.change(screen.getByLabelText("Цена своего допа"), { target: { value: "700" } });
+    fireEvent.click(screen.getByRole("button", { name: "Добавить доп" }));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить изменения" }));
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith({
+      duration: 50,
+      packageName: "Комфорт",
+      services: [{ name: "Комплекс «Комфорт»", price: 1600 }, { name: "Удаление битума", price: 700 }],
+      cls: 1,
+    }));
+  });
+
   it("не удаляет нестандартную услугу, уже выбранную клиентом", async () => {
     vi.spyOn(api, "prices").mockResolvedValue(DEFAULT_SERVICE_CATALOG);
     const onSave = vi.fn().mockResolvedValue(undefined);
