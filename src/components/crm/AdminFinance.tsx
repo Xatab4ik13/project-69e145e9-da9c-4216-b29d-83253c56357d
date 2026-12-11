@@ -158,7 +158,7 @@ export function AdminFinance(props: Props) {
       <div className="mt-3 grid gap-3 xl:grid-cols-[3fr_2fr]">
         <section className="rounded-xl border border-border bg-background p-4">
           <h2 className="font-semibold">Мойщики</h2>
-          <p className="text-sm text-muted-foreground">начислено 30% за {view === "day" ? "день" : "месяц"} · долг на сегодня по всем заказам</p>
+          <p className="text-sm text-muted-foreground">30% без уменьшения на бонусы, после компенсации паркинга · долг на сегодня по всем заказам</p>
           {washers.map((w) => (
             <div key={w.washer} className="mt-2 grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 border-b border-border py-2 last:border-0 md:grid-cols-[1fr_auto_auto_auto_auto] md:gap-x-4 [&_span]:whitespace-nowrap">
               <span className="font-medium">{w.washer}<span className="block text-xs font-normal text-muted-foreground">заказы {money(w.orders)}</span></span>

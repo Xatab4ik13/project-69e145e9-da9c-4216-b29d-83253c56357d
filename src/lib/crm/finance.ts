@@ -1,7 +1,7 @@
 import type { Booking } from "./types";
 import { CLOSE_MIN, OPEN_MIN, addDays, checkTotal, total } from "./logic";
 
-/** Three washers; each gets 30% of the revenue of his own orders. */
+/** Three washers; loyalty bonuses do not reduce their 30% share, parking compensation does. */
 export const WASHERS = ["Рома", "Малик", "Сергей"] as const;
 export type Washer = (typeof WASHERS)[number];
 
@@ -143,6 +143,9 @@ export const paidIn = (list: Booking[], p: Period) =>
 /** Gross service revenue after bonuses; parking compensation is reported separately as an expense, not deducted twice. */
 export const revenueOf = (list: Booking[]) => list.reduce((s, b) => s + checkTotal(b) - (b.bonus ?? 0), 0);
 
+/** Payroll base: loyalty bonuses stay the owner's cost, while parking compensation reduces the wash's value. */
+export const washerPayrollBase = (b: Pick<Booking, "services" | "parking">) => checkTotal(b) - (b.parking ?? 0);
+
 export interface MethodTotals {
   cash: number;
   terminal: number;
@@ -155,11 +158,11 @@ export function byMethod(list: Booking[], p: Period): MethodTotals {
   return out;
 }
 
-export function revenueByWasher(list: Booking[], p: Period): Record<string, number> {
+export function payrollBaseByWasher(list: Booking[], p: Period): Record<string, number> {
   const out: Record<string, number> = {};
   for (const b of paidIn(list, p)) {
     const w = b.washer ?? "Не указан";
-    out[w] = (out[w] ?? 0) + total(b);
+    out[w] = (out[w] ?? 0) + washerPayrollBase(b);
   }
   return out;
 }
@@ -233,8 +236,8 @@ export interface FinanceSummary {
 /** Per washer: 30% earned on paid orders vs. payouts entered; debt counts everything up to `upTo`. */
 export function washerLedger(list: Booking[], ops: FinOp[], p: Period, upTo: string) {
   const all: Period = { from: "0000-01-01", to: upTo };
-  const earnedIn = revenueByWasher(list, p);
-  const earnedAll = revenueByWasher(list, all);
+  const earnedIn = payrollBaseByWasher(list, p);
+  const earnedAll = payrollBaseByWasher(list, all);
   const paidSum = (w: string, q: Period) =>
     ops.filter((o) => o.kind === "payout" && o.washer === w && o.date >= q.from && o.date <= q.to).reduce((s, o) => s + o.amount, 0);
   return WASHERS.map((w) => ({
@@ -256,7 +259,7 @@ export function summarize(
   const paid = paidIn(list, p);
   const revenue = revenueOf(paid);
   const methods = byMethod(list, p);
-  const payroll = revenue * WASHER_SHARE;
+  const payroll = paid.reduce((sum, b) => sum + washerPayrollBase(b), 0) * WASHER_SHARE;
   const acquiring = methods.terminal * ACQUIRING_FEE;
   const sbp = methods.app * SBP_FEE;
   const tax = (methods.terminal + methods.app) * TAX_RATE;
@@ -290,7 +293,7 @@ export function summarize(
     expenses,
     profit: revenue - expenses,
     methods,
-    byWasher: revenueByWasher(list, p),
+    byWasher: payrollBaseByWasher(list, p),
     repeat: repeatVisits(list, p),
     load: boxLoad(list, p),
     days: dateRange(p.from, p.to).map((date) => ({

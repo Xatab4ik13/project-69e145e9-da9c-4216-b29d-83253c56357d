@@ -6,7 +6,7 @@ import type { Booking } from "@/lib/crm/types";
 
 const today = "2026-11-11";
 let id = 0;
-const booking = (date: string, washer: string, price: number): Booking => ({
+const booking = (date: string, washer: string, price: number, over: Partial<Booking> = {}): Booking => ({
   id: `booking-${++id}`,
   date,
   box: 1,
@@ -22,6 +22,7 @@ const booking = (date: string, washer: string, price: number): Booking => ({
   payment: "paid",
   paymentMethod: "cash",
   washer,
+  ...over,
 });
 
 const bookings = [
@@ -50,6 +51,16 @@ describe("Страница расчётов мойщиков", () => {
     expect(washer("Рома").getByText("900 ₽")).toBeInTheDocument();
     expect(washer("Рома").getByText("800 ₽")).toBeInTheDocument();
     expect(washer("Сергей").getByText("2 000 ₽")).toBeInTheDocument();
+  });
+
+  it("показывает 30% до вычета бонусов и после компенсации паркинга", () => {
+    const withBonus = booking("2026-11-11", "Рома", 1800, { source: "app", paymentMethod: "app", bonus: 200 });
+    const withParking = booking("2026-11-11", "Малик", 1800, { source: "app", paymentMethod: "app", parking: 100 });
+    render(<AdminWashers bookings={[withBonus, withParking]} ops={[]} today={today} />);
+
+    expect(within(metric("Всего заработали")).getByText("1 050 ₽")).toBeInTheDocument();
+    expect(washer("Рома").getByText("Заработал").parentElement).toHaveTextContent("540 ₽");
+    expect(washer("Малик").getByText("Заработал").parentElement).toHaveTextContent("510 ₽");
   });
 
   it("фильтрует начисления и выплаты по дню, сохраняя общий долг", () => {

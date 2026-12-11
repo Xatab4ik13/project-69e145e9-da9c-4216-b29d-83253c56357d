@@ -98,7 +98,7 @@ export function AdminWashers({ bookings, ops, today }: Props) {
 
       <section className="mt-3 rounded-xl border border-border bg-background p-4">
         <h2 className="font-semibold">Расчёт по мойщикам</h2>
-        <p className="mt-1 text-sm text-muted-foreground">Начислено 30% от оплаченных заказов каждого мойщика</p>
+        <p className="mt-1 text-sm text-muted-foreground">30% от суммы услуг: бонусы не уменьшают начисление, компенсация паркинга уменьшает</p>
         <div className="mt-3 hidden grid-cols-[1.2fr_1fr_1fr_1.2fr] gap-4 border-b border-border pb-2 text-xs text-muted-foreground md:grid">
           <span>Мойщик</span><span>Заработал</span><span>Выплачено</span><span>Должны на сегодня</span>
         </div>

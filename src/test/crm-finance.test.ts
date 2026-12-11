@@ -87,7 +87,29 @@ describe("summarize", () => {
     expect(result.revenue).toBe(1800);
     expect(result.methods.cash).toBe(1700);
     expect(result.parking).toBe(100);
-    expect(result.expenses).toBe(100 + 1800 * WASHER_SHARE);
+    expect(result.payroll).toBe(1700 * WASHER_SHARE);
+    expect(result.expenses).toBe(100 + 1700 * WASHER_SHARE);
+  });
+
+  it("не уменьшает зарплату мойщика на бонусы: с мойки 1 800 ₽ и оплаты 1 600 ₽ начисляется 540 ₽", () => {
+    const appBooking = mk({ paymentMethod: "app", washer: "Рома", services: [{ name: "a", price: 1800 }], bonus: 200 });
+    const result = summarize([appBooking], oneDay, "2026-10-05");
+    const roma = washerLedger([appBooking], [], oneDay, "2026-10-05").find((row) => row.washer === "Рома")!;
+
+    expect(result.methods.app).toBe(1600);
+    expect(result.revenue).toBe(1600);
+    expect(result.payroll).toBe(540);
+    expect(roma).toMatchObject({ orders: 1800, earned: 540, owed: 540 });
+  });
+
+  it("считает зарплату мойщика после компенсации паркинга: с 1 800 ₽ и компенсации 100 ₽ начисляется 510 ₽", () => {
+    const compensated = mk({ paymentMethod: "app", washer: "Малик", services: [{ name: "a", price: 1800 }], parking: 100 });
+    const result = summarize([compensated], oneDay, "2026-10-05");
+    const malik = washerLedger([compensated], [], oneDay, "2026-10-05").find((row) => row.washer === "Малик")!;
+
+    expect(result.methods.app).toBe(1700);
+    expect(result.payroll).toBe(510);
+    expect(malik).toMatchObject({ orders: 1700, earned: 510, owed: 510 });
   });
 
   it("splits money by payment method and by washer", () => {

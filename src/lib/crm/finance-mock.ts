@@ -1,4 +1,4 @@
-import { WASHERS, WASHER_SHARE, revenueByWasher, type FinOp } from "./finance";
+import { WASHERS, WASHER_SHARE, payrollBaseByWasher, type FinOp } from "./finance";
 import { addDays } from "./logic";
 import { HISTORY_BOOKINGS } from "./mock";
 
@@ -22,7 +22,7 @@ const PAYDAYS = ["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-1
 export const DEMO_OPS: FinOp[] = [
   ...BILLS.map(([date, article, name, amount], i) => ({ id: `demo-bill-${i}`, date, kind: "expense" as const, article, name, amount })),
   ...PAYDAYS.flatMap((day) => {
-    const week = revenueByWasher(HISTORY_BOOKINGS, { from: addDays(day, -7), to: addDays(day, -1) });
+    const week = payrollBaseByWasher(HISTORY_BOOKINGS, { from: addDays(day, -7), to: addDays(day, -1) });
     return WASHERS.map((w) => ({
       id: `demo-pay-${day}-${w}`,
       date: day,
