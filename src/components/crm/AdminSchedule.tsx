@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { aquarius_logo as logo } from "@/assets/images";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { AdminServices } from "@/components/crm/AdminServices";
 import { AdminLoyalty } from "@/components/crm/AdminLoyalty";
 import { AdminClients } from "@/components/crm/AdminClients";
@@ -32,7 +33,7 @@ import { WASHERS, type FinOp, type PlanOverrides } from "@/lib/crm/finance";
 import {
   CLOSE_MIN, OPEN_MIN, addDays, applyPayment, finishWash, fmtDateLong, fmtDateShort,
   fmtTime, rub, autoStart, cancelBooking, confirmBooking, startWash, needsCall, total, bookingDuration, smartSlots, readyAndInvoice, fmtPhone, phoneDigits, bookingMatches,
-  bookingState, STATE_LABEL, STATE_ACTION, isPastSlot, CUSTOM_PACKAGE_NAME, customServiceDetails, receivePayment,
+  bookingState, STATE_LABEL, STATE_ACTION, isPastSlot, canBookPast, CUSTOM_PACKAGE_NAME, customServiceDetails, receivePayment,
 } from "@/lib/crm/logic";
 
 type NewBookingInitial = { box: 1 | 2; start: number; phone?: string; car?: string; carType?: string; cls?: 1 | 2 | 3 | 4 };
@@ -88,6 +89,11 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   }, [ownerScreen, today, onLogout]);
   const addOp = (op: FinOp) => api.addOp(op).then((saved) => setOps((l) => [...l, saved]), (e: Error) => setLoadError(`Не сохранилось: ${e.message}`));
   const removeOp = (id: string) => api.removeOp(id).then(() => setOps((l) => l.filter((o) => o.id !== id)), (e: Error) => setLoadError(`Не удалилось: ${e.message}`));
+  const removeBooking = (id: string) => api.deleteBooking(id).then(() => {
+    setBookings((l) => l.filter((b) => b.id !== id));
+    setHistory((l) => l.filter((b) => b.id !== id));
+    setSelectedId(null); setMobileOrderOpen(false);
+  });
   const setPlan = (month: string, article: string, amount: number) => {
     setOverrides((o) => ({ ...o, [month]: { ...o[month], [article]: amount } }));
     api.setPlan(month, article, amount).catch((e: Error) => setLoadError(`Не сохранилось: ${e.message}`));
@@ -221,6 +227,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           selectedId={selectedId}
           onSelect={setSelectedId}
           onAdd={(box, start) => setNewOpen({ box, start })}
+          allowPast={canBookPast(role)}
         />
       </main>}
 
@@ -258,6 +265,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           b={selected}
           onClose={() => setSelectedId(null)}
           onCancel={() => { update(selected.id, cancelBooking); setSelectedId(null); }}
+          {...(role === "owner" ? { onDelete: () => removeBooking(selected.id) } : {})}
           onUpdate={(fn) => update(selected.id, fn)}
           onEdit={() => setEditingId(selected.id)}
           onEditPhone={() => setPhoneEditingId(selected.id)}
@@ -272,6 +280,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           b={selected}
           onClose={() => setMobileOrderOpen(false)}
           onCancel={() => { update(selected.id, cancelBooking); setMobileOrderOpen(false); }}
+          {...(role === "owner" ? { onDelete: () => removeBooking(selected.id) } : {})}
           onUpdate={(fn) => update(selected.id, fn)}
           onEdit={() => setEditingId(selected.id)}
           onEditPhone={() => setPhoneEditingId(selected.id)}
@@ -314,6 +323,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
         initial={newOpen}
         date={date}
         bookings={bookings}
+        allowPast={canBookPast(role)}
         onClose={() => setNewOpen(null)}
         onCreate={async (draft) => {
           const b = await api.createBooking(draft);
@@ -399,13 +409,14 @@ function Sidebar({
 }
 
 function Grid({
-  date, bookings, selectedId, onSelect, onAdd,
+  date, bookings, selectedId, onSelect, onAdd, allowPast = false,
 }: {
   date: string;
   bookings: Booking[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onAdd: (box: 1 | 2, start: number) => void;
+  allowPast?: boolean;
 }) {
   const { today, nowMin } = useWashClock();
   const scroller = useRef<HTMLDivElement>(null);
@@ -440,7 +451,7 @@ function Grid({
               onDoubleClick={(e) => {
                 const y = e.clientY - e.currentTarget.getBoundingClientRect().top;
                 const start = OPEN_MIN + Math.round(y / PX_PER_MIN / 15) * 15;
-                if (!isPastSlot(date, start, today, nowMin)) onAdd(box, start);
+                if (allowPast || !isPastSlot(date, start, today, nowMin)) onAdd(box, start);
               }}
             >
               {HOURS.map((m) => (
@@ -450,7 +461,7 @@ function Grid({
                 <div className="pointer-events-none absolute inset-x-0 top-0 bg-muted/50" style={{ height: pastHeight }} />
               )}
               {HOURS.filter((m) => m + SLOT_MIN <= CLOSE_MIN && !bookings.some((b) => b.box === box && b.wash !== "cancelled" && b.start < m + SLOT_MIN && m < b.start + b.duration)).map((m) => {
-                const past = isPastSlot(date, m, today, nowMin);
+                const past = !allowPast && isPastSlot(date, m, today, nowMin);
                 return (
                   <button
                     key={`f${m}`}
@@ -555,7 +566,7 @@ function Legend() {
   );
 }
 
-function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, onEditPhone, onParking, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onParking: (enabled: boolean) => Promise<void>; mobile?: boolean }) {
+function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onParking, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onParking: (enabled: boolean) => Promise<void>; mobile?: boolean }) {
   const { today, nowMin } = useWashClock();
   const [method, setMethod] = useState<PaymentMethod>(b.paymentMethod ?? "terminal");
   const [washer, setWasher] = useState<string | null>(b.washer ?? null);
@@ -650,6 +661,26 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, onEditPhone, onPar
             </button>
           )}
           {actionError && <p role="alert" className="mt-2 text-sm text-destructive">{actionError}</p>}
+          {onDelete && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <button type="button" className="mt-3 w-full rounded-lg border border-destructive py-2.5 font-semibold text-destructive">Удалить запись</button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Удалить запись?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    Вы уверены? Запись {fmtTime(b.start)} · {b.car} на {rub(sum)} будет удалена навсегда вместе с оплатой — она пропадёт из расписания, финансов и расчётов мойщиков. Отменить это нельзя.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Нет, оставить</AlertDialogCancel>
+                  <AlertDialogAction className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    onClick={() => { setActionError(""); onDelete().catch((e: Error) => setActionError(`Не удалилось: ${e.message}`)); }}>Да, удалить</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
           <p className="mt-3 flex items-center gap-2"><Clock className="h-4 w-4" /> {b.plannedDuration ?? b.duration} минут по плану</p>
           {b.washMinutes != null && <p className="mt-1 flex items-center gap-2 font-semibold"><Check className="h-4 w-4" /> Мойка длилась {b.washMinutes} мин</p>}
         </div>
@@ -769,8 +800,9 @@ function OrderPanel({ b, onClose, onCancel, onUpdate, onEdit, onEditPhone, onPar
 }
 
 function NewBookingDialog({
-  open, initial, date, bookings, onClose, onCreate,
+  open, initial, date, bookings, onClose, onCreate, allowPast = false,
 }: {
+  allowPast?: boolean;
   open: boolean;
   initial: NewBookingInitial | null;
   date: string;
@@ -839,7 +871,7 @@ function NewBookingDialog({
       ...chosenExtras.map(({ name, price }) => ({ name, price: classPrice(catalog, name, cls, price) }))]
     : [];
   const duration = isCustom ? custom.duration : pkg ? catalogDuration(catalog, pkg.name, chosenExtras.map((e) => e.name), cls) : 0;
-  const slots = duration > 0 ? smartSlots(bookings, date, duration, today, nowMin, MIN_WASH_MIN) : [];
+  const slots = duration > 0 ? smartSlots(bookings, date, duration, allowPast ? undefined : today, nowMin, MIN_WASH_MIN) : [];
   const picked = slots.find((s) => s.start === slot);
 
   const submit = () => {

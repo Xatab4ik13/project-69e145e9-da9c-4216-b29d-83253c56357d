@@ -158,6 +158,9 @@ export function isPastSlot(date: string, start: number, today: string, nowMin: n
   return date < today || (date === today && start < nowMin);
 }
 
+/** Only the owner may create a booking on a time that has already passed (to log forgotten orders). */
+export const canBookPast = (role: "owner" | "admin"): boolean => role === "owner";
+
 /** Free start times (every slot step) with the box the system assigns automatically. */
 export function freeSlots(
   list: Booking[],

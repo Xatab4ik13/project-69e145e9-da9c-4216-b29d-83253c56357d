@@ -51,6 +51,7 @@ export const api = {
   bookings: (from: string, to: string) =>
     request<{ bookings: Booking[] }>(`/crm/bookings?from=${from}&to=${to}`).then((r) => r.bookings),
   createBooking: (b: NewBooking) => request<{ booking: Booking }>("/crm/bookings", json("POST", b)).then((r) => r.booking),
+  deleteBooking: (id: string) => request<{ ok: true }>(`/crm/bookings/${id}`, { method: "DELETE" }),
   updateBooking: (id: string, patch: BookingPatch) =>
     request<{ booking: Booking }>(`/crm/bookings/${id}`, json("PATCH", patch)).then((r) => r.booking),
   editBookingServices: (id: string, patch: BookingServicesPatch) =>

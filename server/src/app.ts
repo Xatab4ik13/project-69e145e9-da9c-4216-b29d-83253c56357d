@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { SQL } from "bun";
-import { checkTotal, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours } from "../../src/lib/crm/logic";
+import { checkTotal, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours, canBookPast } from "../../src/lib/crm/logic";
 import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
@@ -638,20 +638,25 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       };
     }
     const { today, nowMin } = now();
-    if (isPastSlot(data.date, data.start, today, nowMin) || !withinHours(data.start, data.duration)) return c.json({ error: "Это время недоступно" }, 409);
+    const past = isPastSlot(data.date, data.start, today, nowMin);
+    // Owner may log a forgotten order after the fact; it is created confirmed so it starts at once.
+    if ((past && !canBookPast(c.get("user").role)) || !withinHours(data.start, data.duration)) return c.json({ error: "Это время недоступно" }, 409);
     const created = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${data.date}))`;
       if (findConflict(await dayBookings(tx, data.date), { date: data.date, box: data.box, start: data.start, duration: data.duration })) return null;
-      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services)
-        values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.cls ?? null}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb)
+      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed)
+        values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.cls ?? null}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${past})
         returning *`;
       await rememberClient(tx, data.phone, data.car, data.carType, data.cls ?? null);
       return toBooking(row as Row);
     }).catch(overlapAsNull);
     if (!created) return c.json({ error: "Это время только что заняли. Выберите другое." }, 409);
-    void notifyAll(sql, newBookingPush(created)).catch((e) => console.error("push", e));
-    void notifyClient(sql, "created", created).catch((e) => console.error("rustore", e));
-    return c.json({ booking: created }, 201);
+    if (!past) {
+      void notifyAll(sql, newBookingPush(created)).catch((e) => console.error("push", e));
+      void notifyClient(sql, "created", created).catch((e) => console.error("rustore", e));
+    } else await autoStart();
+    const [fresh] = past ? ((await sql`select * from bookings where id = ${created.id}`) as Row[]) : [];
+    return c.json({ booking: fresh ? toBooking(fresh) : created }, 201);
   });
 
   /** Owner's rule: any unpaid booking can change package/services; an edited wash may overlap the next one. */
@@ -806,6 +811,20 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const [row] = await sql`insert into finance_ops (date, kind, article, washer, name, amount)
       values (${data.date}, ${data.kind}, ${data.article ?? null}, ${data.washer ?? null}, ${data.name}, ${data.amount}) returning *`;
     return c.json({ op: toOp(row as OpRow) }, 201);
+  });
+
+  /** Owner-only hard delete of a booking in any state, with its bank payment records. */
+  app.delete("/crm/bookings/:id", async (c) => {
+    const denied = ownerOnly(c);
+    if (denied) return denied;
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "Неверная запись" }, 400);
+    const removed = await sql.begin(async (tx) => {
+      await tx`delete from payments where booking_id = ${id.data}`;
+      return tx`delete from bookings where id = ${id.data} returning id`;
+    });
+    if (!removed.length) return c.json({ error: "Запись не найдена" }, 404);
+    return c.json({ ok: true });
   });
 
   app.delete("/crm/finance/ops/:id", async (c) => {

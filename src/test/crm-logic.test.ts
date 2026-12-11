@@ -25,7 +25,7 @@ describe("crm logic", () => {
   });
 });
 
-import { bookingDuration, customServiceDetails, freeSlots, isPastSlot, readyAndInvoice, smartSlots, OPEN_MIN as OPEN, CLOSE_MIN as CLOSE } from "@/lib/crm/logic";
+import { bookingDuration, customServiceDetails, freeSlots, isPastSlot, canBookPast, readyAndInvoice, smartSlots, OPEN_MIN as OPEN, CLOSE_MIN as CLOSE } from "@/lib/crm/logic";
 import { catalogDuration } from "@/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "@/lib/crm/services";
 import { DEMO_NOW_MIN, DEMO_TODAY, SLOT_MIN } from "@/lib/crm/mock";
@@ -186,5 +186,12 @@ describe("мойка завершена раньше", () => {
   });
   it("мойка дольше плана не сдвигает расписание, но время записывается", () => {
     expect(finishTiming(b, 660, "2026-12-09", 12 * 60 + 10)).toEqual({ duration: 60, washMinutes: 70 });
+  });
+});
+
+describe("past-time bookings", () => {
+  it("only the owner may book a time that has passed", () => {
+    expect(canBookPast("owner")).toBe(true);
+    expect(canBookPast("admin")).toBe(false);
   });
 });
