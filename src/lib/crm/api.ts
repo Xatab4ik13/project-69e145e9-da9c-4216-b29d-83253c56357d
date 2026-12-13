@@ -31,7 +31,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 const json = (method: string, body: unknown): RequestInit => ({ method, body: JSON.stringify(body) });
 
 export type CrmUser = { login: string; role: CrmRole };
-export type NewBooking = Pick<Booking, "date" | "box" | "start" | "duration" | "car" | "carType" | "packageName" | "services"> & { phone: string; cls?: 1 | 2 | 3 | 4 };
+export type NewBooking = Pick<Booking, "date" | "box" | "start" | "duration" | "car" | "carType" | "packageName" | "services"> & { phone: string; noPhone?: boolean; cls?: 1 | 2 | 3 | 4 };
 export type ClientCar = { car: string; carType: string; cls: 1 | 2 | 3 | 4 | null };
 export type ClientHint = { phone: string; cars: ClientCar[] };
 export type SavedClientCar = ClientCar & { id: string; phone: string };

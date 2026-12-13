@@ -836,6 +836,7 @@ function NewBookingDialog({
   const { today, nowMin } = useWashClock();
   const [busy, setBusy] = useState(false);
   const [phone, setPhone] = useState("");
+  const [noPhone, setNoPhone] = useState(false);
   const [car, setCar] = useState("");
   const [carPick, setCarPick] = useState<{ cls: 1 | 2 | 3 | 4; body: string } | null>(null);
   const [carPickerOpen, setCarPickerOpen] = useState(false);
@@ -853,18 +854,18 @@ function NewBookingDialog({
   useEffect(() => {
     if (open) {
       setSlot(null);
-      setPhone(initial?.phone ?? ""); setCar(initial?.car ?? ""); setPkgName("Комфорт"); setExtras([]);
+      setPhone(initial?.phone ?? ""); setNoPhone(false); setCar(initial?.car ?? ""); setPkgName("Комфорт"); setExtras([]);
       setCustomName(""); setCustomPrice(""); setCustomMinutes(""); setError(""); setCarPickerOpen(false);
       setCarPick(initial?.car && initial.cls ? { cls: initial.cls, body: initial.carType ?? "" } : null);
     }
   }, [open, initial]);
   useEffect(() => { if (open && !catalog) api.prices().then(setCatalog, () => {}); }, [open, catalog]);
   useEffect(() => {
-    if (!open || phone.length < 3) { setClientHints([]); return; }
+    if (!open || noPhone || phone.length < 3) { setClientHints([]); return; }
     let alive = true;
     const t = setTimeout(() => api.searchClients(phone).then((r) => alive && setClientHints(r), () => alive && setClientHints([])), 250);
     return () => { alive = false; clearTimeout(t); };
-  }, [phone, open]);
+  }, [phone, open, noPhone]);
   const clientCars = clientHints.find((h) => h.phone === phone)?.cars ?? [];
   const phoneHints = phoneFocus && phone.length < 10 ? clientHints : [];
   const pickClientCar = (c: ClientCar) => {
@@ -888,7 +889,7 @@ function NewBookingDialog({
 
   const submit = () => {
     if (!car.trim() || !carPick) return setError("Выберите автомобиль из списка.");
-    if (phone.length !== 10) return setError("Введите номер телефона полностью: +7 (___) ___-__-__.");
+    if (!noPhone && phone.length !== 10) return setError("Введите номер телефона полностью: +7 (___) ___-__-__.");
     if (isCustom && !customName.trim()) return setError("Укажите название услуги.");
     if (isCustom && (!Number.isInteger(customPriceValue) || customPriceValue <= 0)) return setError("Укажите цену услуги в рублях.");
     if (isCustom && (!Number.isInteger(duration) || duration <= 0)) return setError("Укажите длительность услуги в минутах.");
@@ -897,7 +898,7 @@ function NewBookingDialog({
     setError("");
     onCreate({
       date, box: picked.box, start: picked.start, duration, car: car.trim(), carType: carPick.body, cls: carPick.cls,
-      phone, packageName: isCustom ? custom.packageName : pkg?.name ?? "", services,
+      phone: noPhone ? "" : phone, noPhone, packageName: isCustom ? custom.packageName : pkg?.name ?? "", services,
     }).catch((e: Error) => setError(e.message)).finally(() => setBusy(false));
   };
 
@@ -910,13 +911,14 @@ function NewBookingDialog({
       >
         <DialogHeader className="pr-12 text-left sm:pr-0"><DialogTitle className="text-xl leading-tight sm:text-lg">Новая запись · {fmtDateShort(date)}</DialogTitle></DialogHeader>
         <div className="space-y-4 pb-4 text-base sm:space-y-3 sm:pb-0 sm:text-sm">
-          <input aria-label="Телефон клиента" type="tel" inputMode="tel" className={field} placeholder="+7 (___) ___-__-__" value={fmtPhone(phone)}
+          <input aria-label="Телефон клиента" type="tel" inputMode="tel" disabled={noPhone} className={`${field} disabled:opacity-50`} placeholder="+7 (___) ___-__-__" value={noPhone ? "" : fmtPhone(phone)}
             onChange={(e) => {
               const raw = e.target.value;
               // deleting a formatting char (")", " ", "-") should remove the previous digit
               const d = raw.length < fmtPhone(phone).length && phoneDigits(raw) === phone ? phone.slice(0, -1) : phoneDigits(raw);
               setPhone(d);
             }} onFocus={() => setPhoneFocus(true)} onBlur={() => setTimeout(() => setPhoneFocus(false), 150)} />
+          <button type="button" aria-pressed={noPhone} onClick={() => { setNoPhone((value) => !value); setPhoneFocus(false); setClientHints([]); setError(""); }} className={`min-h-11 w-full rounded-lg border px-3 py-2 text-left font-semibold ${noPhone ? "border-crm bg-crm-soft text-crm" : "border-border"}`}>Клиент без телефона{noPhone && <Check aria-hidden="true" className="ml-2 inline size-4" />}</button>
           {phoneHints.length > 0 && (
             <ul className="-mt-2 max-h-64 overflow-y-auto rounded-xl border border-border bg-background shadow-lg sm:-mt-1 sm:rounded-lg">
               {phoneHints.map((h) => (

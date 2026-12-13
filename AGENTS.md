@@ -30,6 +30,7 @@ use the editor.
 <!-- LOVABLE:END -->
 
 ## Project rules
+- CRM creation accepts an empty phone only through the explicit noPhone flag and normalizes it to empty server-side; public booking phone validation remains unchanged, preventing fabricated shared client identities.
 - ClientCarsEditor manages the saved garage through phone-scoped CRM endpoints and the shared catalog picker; client list cars come from client_cars, never booking history, so deletion persists without rewriting orders.
 - Finished washes retain their actual occupied duration when services are edited; day/week availability uses exact free intervals and smartSlots includes today's current minute, so early completion frees the box regardless of payment.
 - CRM (/admin) keeps types, mock data and pure state logic in src/lib/crm/, separate from UI in src/components/crm/ — so a real API can replace mocks without rewriting the screen.

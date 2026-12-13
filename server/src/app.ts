@@ -70,10 +70,12 @@ const crmBookingSchema = z.object({
   car: z.string().trim().min(1).max(120),
   carType: z.string().trim().max(60).default(""),
   cls: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
-  phone: phoneSchema,
+  phone: z.string().default(""),
+  noPhone: z.boolean().default(false),
   packageName: z.string().trim().min(1).max(120),
   services: z.array(serviceLine).min(1).max(20),
-});
+}).refine((data) => data.noPhone || /^\d{10}$/.test(data.phone), { message: "Укажите телефон или выберите клиента без телефона", path: ["phone"] })
+  .transform((data) => ({ ...data, phone: data.noPhone ? "" : data.phone }));
 
 const patchSchema = z.object({
   wash: z.enum(["scheduled", "in_progress", "done", "cancelled"]).optional(),
