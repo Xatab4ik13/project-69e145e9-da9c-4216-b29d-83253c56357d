@@ -6,6 +6,9 @@ export const CLOSE_MIN = 22 * 60;
 /** Full check price before bonuses and parking compensation. */
 export const checkTotal = (b: Pick<Booking, "services">) => b.services.reduce((s, l) => s + l.price, 0);
 export const PARKING_COMPENSATION = 100;
+/** New orders compensate parking unless the remaining check cannot cover the fixed amount. */
+export const defaultParkingCompensation = (b: Pick<Booking, "services" | "bonus">) =>
+  checkTotal(b) - (b.bonus ?? 0) >= PARKING_COMPENSATION ? PARKING_COMPENSATION : 0;
 /** Money the client actually pays: the check minus bonuses and the optional parking compensation. */
 export const total = (b: Pick<Booking, "services" | "bonus" | "parking">) => checkTotal(b) - (b.bonus ?? 0) - (b.parking ?? 0);
 

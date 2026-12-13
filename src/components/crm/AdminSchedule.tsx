@@ -658,7 +658,7 @@ function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPh
               className={`mt-3 flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border px-3 py-2 font-semibold disabled:opacity-50 ${b.parking ? "border-crm bg-crm-soft text-crm" : "border-border"}`}
             >
               {b.parking ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-              {b.parking ? "Отменить компенсацию паркинга" : "Компенсация за паркинг · −100 ₽"}
+              {b.parking ? "Выключить компенсацию паркинга" : "Компенсация за паркинг · −100 ₽"}
             </button>
           )}
           {actionError && <p role="alert" className="mt-2 text-sm text-destructive">{actionError}</p>}

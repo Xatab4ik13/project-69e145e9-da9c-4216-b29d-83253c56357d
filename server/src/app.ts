@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { SQL } from "bun";
-import { checkTotal, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours, canBookPast } from "../../src/lib/crm/logic";
+import { checkTotal, defaultParkingCompensation, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours, canBookPast } from "../../src/lib/crm/logic";
 import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
@@ -249,8 +249,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       const list = await dayBookings(tx, data.date);
       const box = smartSlots(list, data.date, duration, today, nowMin, MIN_WASH_MIN).find((sl) => sl.start === data.start)?.box;
       if (!box) return null;
-      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed, bonus)
-        values (${data.date}, ${box}, ${data.start}, ${duration}, ${data.car}, ${data.carType}, ${data.cls}, ${data.phone}, ${source}, ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${source === "app"}, ${bonus})
+      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed, bonus, parking_compensation)
+        values (${data.date}, ${box}, ${data.start}, ${duration}, ${data.car}, ${data.carType}, ${data.cls}, ${data.phone}, ${source}, ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${source === "app"}, ${bonus}, ${defaultParkingCompensation({ services: data.services, bonus })})
         returning *`;
       await rememberClient(tx, data.phone, data.car, data.carType, data.cls);
       return toBooking(row as Row);
@@ -652,8 +652,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const created = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${data.date}))`;
       if (findConflict(await dayBookings(tx, data.date), { date: data.date, box: data.box, start: data.start, duration: data.duration })) return null;
-      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed)
-        values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.cls ?? null}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${past})
+      const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed, parking_compensation)
+        values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.cls ?? null}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${past}, ${defaultParkingCompensation(data)})
         returning *`;
       await rememberClient(tx, data.phone, data.car, data.carType, data.cls ?? null);
       return toBooking(row as Row);

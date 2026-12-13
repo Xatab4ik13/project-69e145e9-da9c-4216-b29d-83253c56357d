@@ -58,6 +58,7 @@ d("Aquarius API", () => {
     expect((await site(11 * 60)).status).toBe(409);
     const cookie = await login("admin");
     const list = (await (await call("/crm/bookings?from=2026-11-12&to=2026-11-12", {}, cookie)).json()).bookings;
+    expect(list.every((b: { parking: number }) => b.parking === 100)).toBe(true);
     expect(list.map((b: { box: number }) => b.box).sort()).toEqual([1, 2]);
     expect(list.every((b: { source: string; confirmed: boolean }) => b.source === "site" && !b.confirmed)).toBe(true);
   });
@@ -225,8 +226,12 @@ d("Aquarius API", () => {
       date: "2026-11-26", box: 1, start: 12 * 60, duration: 60, car: "Kia Rio", cls: 1, phone: "9008881111", packageName: "Комфорт",
       services: [{ name: "Комплекс «Комфорт»", price: 1800 }] }) }, cookie);
     const { booking } = await res.json();
+    expect(booking.parking).toBe(100);
     expect((await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: true }) }, cookie)).status).toBe(409);
     await call(`/crm/bookings/${booking.id}`, { method: "PATCH", body: JSON.stringify({ wash: "done", payment: "awaiting", paymentMethod: "app" }) }, cookie);
+    const disabled = await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: false }) }, cookie);
+    expect(disabled.status).toBe(200);
+    expect((await disabled.json()).booking.parking ?? 0).toBe(0);
     await sql`insert into payments (order_id, booking_id, amount) values ('before-parking', ${booking.id}, 180000)`;
     const enabled = await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: true }) }, cookie);
     expect(enabled.status).toBe(200);

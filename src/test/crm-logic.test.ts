@@ -1,10 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { applyPayment, findConflict, finishWash, total } from "@/lib/crm/logic";
+import { applyPayment, defaultParkingCompensation, findConflict, finishWash, total } from "@/lib/crm/logic";
 import { MOCK_BOOKINGS } from "@/lib/crm/mock";
 
 const kia = MOCK_BOOKINGS.find((b) => b.id === "b3")!;
 
 describe("crm logic", () => {
+  it("компенсация включена по умолчанию в новом заказе: 1800 ₽ → 1700 ₽", () => {
+    const b = { services: [{ name: "Мойка", price: 1800 }] };
+    expect(defaultParkingCompensation(b)).toBe(100);
+    expect(total({ ...b, parking: defaultParkingCompensation(b) })).toBe(1700);
+    expect(total({ ...b, parking: 0 })).toBe(1800);
+  });
+  it("компенсация по умолчанию учитывает бонусы и не делает сумму отрицательной", () => {
+    expect(defaultParkingCompensation({ services: [{ name: "Мойка", price: 1800 }], bonus: 200 })).toBe(100);
+    expect(defaultParkingCompensation({ services: [{ name: "Мойка", price: 100 }] })).toBe(100);
+    expect(defaultParkingCompensation({ services: [{ name: "Мойка", price: 50 }] })).toBe(0);
+    expect(defaultParkingCompensation({ services: [{ name: "Мойка", price: 100 }], bonus: 20 })).toBe(0);
+  });
   it("Kia Rio demo order totals 2 500 ₽", () => expect(total(kia)).toBe(2500));
   it("компенсация паркинга уменьшает сумму к оплате ровно на 100 ₽", () => {
     expect(total({ ...kia, bonus: 200, parking: 100 })).toBe(2200);
