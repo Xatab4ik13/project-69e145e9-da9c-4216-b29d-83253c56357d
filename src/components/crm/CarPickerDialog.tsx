@@ -2,11 +2,11 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { api, carLogoUrl, type CarInfo, type CarMark } from "@/lib/crm/api";
+import { api, carLogoUrl, type CarInfo, type CarMark, type CarModel } from "@/lib/crm/api";
 
 export function CarPickerDialog({ onClose, onSelect }: {
   onClose: () => void;
-  onSelect: (name: string, info: CarInfo) => void;
+  onSelect: (name: string, info: CarInfo, model: CarModel) => void | Promise<void>;
 }) {
   const [mark, setMark] = useState<CarMark | null>(null);
   const [query, setQuery] = useState("");
@@ -42,7 +42,12 @@ export function CarPickerDialog({ onClose, onSelect }: {
               {mark ? visibleModels.map((m) => (
                 <button key={m.modelId} type="button" disabled={selecting} onClick={async () => {
                   setSelecting(true); setError("");
-                  try { const info = await api.carInfo(m.modelId); onSelect(m.name, info); onClose(); }
+                  try {
+                    const info = await api.carInfo(m.modelId);
+                    try { await onSelect(m.name, info, m); }
+                    catch (e) { setError(e instanceof Error ? e.message : "Не удалось сохранить автомобиль. Попробуйте ещё раз."); return; }
+                    onClose();
+                  }
                   catch { setError("Не удалось определить класс машины. Попробуйте выбрать модель ещё раз."); }
                   finally { setSelecting(false); }
                 }} className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl px-3 py-3 text-left hover:bg-muted disabled:opacity-50">

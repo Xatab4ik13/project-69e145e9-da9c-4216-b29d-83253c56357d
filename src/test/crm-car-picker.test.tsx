@@ -35,7 +35,7 @@ describe("выбор автомобиля в CRM", () => {
     fireEvent.change(screen.getByLabelText("Поиск модели"), { target: { value: "икс 5" } });
     expect(screen.queryByRole("button", { name: "X1" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "X5" }));
-    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("BMW X5", { cls: 3, body: "внедорожник" }));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("BMW X5", { cls: 3, body: "внедорожник" }, expect.objectContaining({ modelId: "X5", markId: "BMW" })));
     expect(onClose).toHaveBeenCalledOnce();
   });
 
@@ -59,5 +59,16 @@ describe("выбор автомобиля в CRM", () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "X5" })).toBeEnabled();
+  });
+
+  it("остаётся открытым при ошибке сохранения и позволяет повторить выбор", async () => {
+    const { onSelect, onClose } = setup();
+    onSelect.mockRejectedValueOnce(new Error("Не удалось сохранить автомобиль"));
+    fireEvent.click(await screen.findByRole("button", { name: "BMW" }));
+    fireEvent.click(await screen.findByRole("button", { name: "X5" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось сохранить автомобиль");
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "X5" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 });

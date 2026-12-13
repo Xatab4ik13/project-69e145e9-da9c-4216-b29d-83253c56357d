@@ -705,6 +705,33 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     return c.json({ booking: result });
   });
 
+  /** Correct the catalog car in every state without changing the order's services, timing or payment. */
+  app.put("/crm/bookings/:id/car", async (c) => {
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    const catalogId = z.string().regex(/^[A-Z0-9_-]{1,80}$/i);
+    const data = await body(c, z.object({ markId: catalogId, modelId: catalogId }));
+    if (!id.success || !data) return c.json({ error: "Выберите автомобиль из каталога" }, 400);
+    let model, info;
+    try {
+      model = (await carModels(data.markId)).find((m) => m.modelId === data.modelId);
+      if (!model) return c.json({ error: "Модель не найдена в выбранной марке" }, 400);
+      info = await carInfo(data.modelId);
+    } catch (e) { console.error(e); return c.json({ error: "Каталог автомобилей недоступен. Попробуйте ещё раз." }, 502); }
+    const car = model.name, carType = info.body, catalogCls = info.cls;
+    const result = await sql.begin(async (tx) => {
+      const [row] = (await tx`select * from bookings where id = ${id.data} for update`) as Row[];
+      if (!row) return null;
+      const b = toBooking(row);
+      const cls = await savedClassOverride(tx, b.phone ?? "", car) ?? catalogCls;
+      const [updated] = (await tx`update bookings set car = ${car}, car_type = ${carType}, cls = ${cls}, updated_at = now()
+        where id = ${id.data} returning *`) as Row[];
+      await rememberClient(tx, b.phone ?? "", car, carType, cls);
+      return toBooking(updated);
+    });
+    if (!result) return c.json({ error: "Запись не найдена" }, 404);
+    return c.json({ booking: result });
+  });
+
   /** The phone identifies the client and may be corrected even after payment; bonuses cannot move to another phone. */
   app.put("/crm/bookings/:id/phone", async (c) => {
     const id = z.string().uuid().safeParse(c.req.param("id"));

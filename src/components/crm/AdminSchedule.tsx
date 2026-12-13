@@ -54,6 +54,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const [newOpen, setNewOpen] = useState<NewBookingInitial | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [phoneEditingId, setPhoneEditingId] = useState<string | null>(null);
+  const [carEditingId, setCarEditingId] = useState<string | null>(null);
   const [section, setSection] = useState<AdminSection>(role === "owner" ? "dashboard" : "schedule");
   const [scheduleView, setScheduleView] = useState<"day" | "week">("day");
   const [loyaltyClientId, setLoyaltyClientId] = useState<string | null>(null);
@@ -132,6 +133,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const selected = bookings.find((b) => b.id === selectedId) ?? null;
   const editing = bookings.find((b) => b.id === editingId) ?? null;
   const phoneEditing = bookings.find((b) => b.id === phoneEditingId) ?? null;
+  const carEditing = bookings.find((b) => b.id === carEditingId) ?? null;
   const saveParking = async (id: string, enabled: boolean) => {
     const saved = await api.setParkingCompensation(id, enabled);
     setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
@@ -270,6 +272,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onUpdate={(fn) => update(selected.id, fn)}
           onEdit={() => setEditingId(selected.id)}
           onEditPhone={() => setPhoneEditingId(selected.id)}
+          onEditCar={() => setCarEditingId(selected.id)}
           onParking={(enabled) => saveParking(selected.id, enabled)}
         />
       )}
@@ -285,6 +288,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onUpdate={(fn) => update(selected.id, fn)}
           onEdit={() => setEditingId(selected.id)}
           onEditPhone={() => setPhoneEditingId(selected.id)}
+          onEditCar={() => setCarEditingId(selected.id)}
           onParking={(enabled) => saveParking(selected.id, enabled)}
         />
       )}
@@ -318,6 +322,16 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           }}
         />
       )}
+
+      {carEditing && <CarPickerDialog
+        key={`car-${carEditing.id}`}
+        onClose={() => setCarEditingId(null)}
+        onSelect={async (_name, _info, model) => {
+          const saved = await api.editBookingCar(carEditing.id, model.markId, model.modelId);
+          setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
+          setHistory((list) => list.map((b) => b.id === saved.id ? saved : b));
+        }}
+      />}
 
       <NewBookingDialog
         open={!!newOpen}
@@ -567,7 +581,7 @@ function Legend() {
   );
 }
 
-function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onParking, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onParking: (enabled: boolean) => Promise<void>; mobile?: boolean }) {
+function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onEditCar, onParking, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onEditCar: () => void; onParking: (enabled: boolean) => Promise<void>; mobile?: boolean }) {
   const { today, nowMin } = useWashClock();
   const [method, setMethod] = useState<PaymentMethod>(b.paymentMethod ?? "terminal");
   const [washer, setWasher] = useState<string | null>(b.washer ?? null);
@@ -607,7 +621,10 @@ function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPh
         )}
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-        <p className="mt-3 text-2xl font-bold">{b.car}</p>
+        <div className="mt-3 flex items-center gap-2">
+          <p className="min-w-0 break-words text-2xl font-bold">{b.car}</p>
+          <button type="button" aria-label="Изменить автомобиль" onClick={onEditCar} className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border hover:bg-muted"><Pencil className="h-4 w-4" /></button>
+        </div>
         <p className="text-muted-foreground">{b.carType} · Бокс {b.box}</p>
         <div className="mt-1 flex items-center gap-2">
           <span className="font-medium">Класс автомобиля: {CLASS_LABEL[b.cls ?? classFromCarType(b.carType)]}</span>
