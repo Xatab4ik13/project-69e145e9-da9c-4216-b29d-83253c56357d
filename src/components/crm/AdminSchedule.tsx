@@ -30,6 +30,7 @@ import { MIN_WASH_MIN, catalogDuration, classPrice } from "@/lib/crm/booking-rul
 import { CLASS_LABEL } from "@/lib/crm/car-class";
 import type { CatalogService } from "@/lib/crm/services";
 import { useWashClock } from "@/lib/crm/use-wash-clock";
+import { freeIntervals } from "@/lib/crm/week";
 import { WASHERS, type FinOp, type PlanOverrides } from "@/lib/crm/finance";
 import {
   CLOSE_MIN, OPEN_MIN, addDays, applyPayment, finishWash, fmtDateLong, fmtDateShort,
@@ -227,6 +228,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
         <Grid
           date={date}
           bookings={visible}
+          occupiedBookings={bookings}
           selectedId={selectedId}
           onSelect={setSelectedId}
           onAdd={(box, start) => setNewOpen({ box, start })}
@@ -424,10 +426,11 @@ function Sidebar({
 }
 
 function Grid({
-  date, bookings, selectedId, onSelect, onAdd, allowPast = false,
+  date, bookings, occupiedBookings, selectedId, onSelect, onAdd, allowPast = false,
 }: {
   date: string;
   bookings: Booking[];
+  occupiedBookings: Booking[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onAdd: (box: 1 | 2, start: number) => void;
@@ -475,7 +478,9 @@ function Grid({
               {pastHeight > 0 && (
                 <div className="pointer-events-none absolute inset-x-0 top-0 bg-muted/50" style={{ height: pastHeight }} />
               )}
-              {HOURS.filter((m) => m + SLOT_MIN <= CLOSE_MIN && !bookings.some((b) => b.box === box && b.wash !== "cancelled" && b.start < m + SLOT_MIN && m < b.start + b.duration)).map((m) => {
+              {freeIntervals(occupiedBookings, box, date, allowPast ? "" : today, nowMin).flatMap(({ start, end }) =>
+                Array.from({ length: Math.floor((end - start) / SLOT_MIN) }, (_, i) => start + i * SLOT_MIN),
+              ).map((m) => {
                 const past = !allowPast && isPastSlot(date, m, today, nowMin);
                 return (
                   <button
@@ -878,7 +883,7 @@ function NewBookingDialog({
       ...chosenExtras.map(({ name, price }) => ({ name, price: classPrice(catalog, name, cls, price) }))]
     : [];
   const duration = isCustom ? custom.duration : pkg ? catalogDuration(catalog, pkg.name, chosenExtras.map((e) => e.name), cls) : 0;
-  const slots = duration > 0 ? smartSlots(bookings, date, duration, allowPast ? undefined : today, nowMin, MIN_WASH_MIN) : [];
+  const slots = duration > 0 ? smartSlots(bookings, date, duration, today, nowMin, MIN_WASH_MIN, 15, allowPast) : [];
   const picked = slots.find((s) => s.start === slot);
 
   const submit = () => {

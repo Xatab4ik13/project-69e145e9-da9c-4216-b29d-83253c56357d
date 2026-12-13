@@ -188,16 +188,18 @@ export function freeSlots(
  * is offered — nothing is hidden. `_minGap` is kept only for call compatibility.
  */
 export function smartSlots(
-  list: Booking[], date: string, duration: number, today?: string, nowMin = 0, _minGap = 40, step = 15,
+  list: Booking[], date: string, duration: number, today?: string, nowMin = 0, _minGap = 40, step = 15, allowPast = false,
 ): { start: number; box: 1 | 2 }[] {
   const day = list.filter((b) => b.date === date && b.wash !== "cancelled");
   const starts = new Set<number>();
   for (let s = OPEN_MIN; s <= CLOSE_MIN; s += step) starts.add(s);
+  // A client can book immediately, even when the clock is between quarter-hour starts.
+  if (date === today) starts.add(nowMin);
   day.forEach((b) => { starts.add(b.start + b.duration); starts.add(b.start - duration); });
   starts.add(CLOSE_MIN - duration);
   return [...starts].sort((a, b) => a - b).flatMap((s) => {
     if (s < OPEN_MIN || s + duration > CLOSE_MIN) return [];
-    if (today && isPastSlot(date, s, today, nowMin)) return [];
+    if (today && !allowPast && isPastSlot(date, s, today, nowMin)) return [];
     const box = ([1, 2] as const).find((bx) => !findConflict(day, { date, box: bx, start: s, duration }));
     return box ? [{ start: s, box }] : [];
   });

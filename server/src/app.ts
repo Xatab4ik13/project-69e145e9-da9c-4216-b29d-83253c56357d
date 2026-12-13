@@ -680,12 +680,14 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       if (!cur) return "missing" as const;
       const b = toBooking(cur);
       if (b.payment === "paid" || b.wash === "cancelled") return "closed" as const;
+      // Editing services changes the plan, not the already-finished box occupancy.
+      const duration = b.wash === "done" ? b.duration : data.duration;
       if (!withinHours(b.start, data.duration)) return "time" as const;
       if ((b.bonus ?? 0) > maxRedemption(checkTotal(data), Number.MAX_SAFE_INTEGER)) return "bonus" as const;
       if (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0) < 0) return "amount" as const;
-      const conflict = findConflict(await dayBookings(tx, b.date), { date: b.date, box: b.box, start: b.start, duration: data.duration }, b.id);
+      const conflict = findConflict(await dayBookings(tx, b.date), { date: b.date, box: b.box, start: b.start, duration }, b.id);
       const nextCls = data.cls ?? b.cls ?? null;
-      const [row] = await tx`update bookings set duration = ${data.duration}, package_name = ${data.packageName}, cls = ${nextCls},
+      const [row] = await tx`update bookings set duration = ${duration}, planned_duration = ${b.wash === "done" ? data.duration : cur.planned_duration ?? null}, package_name = ${data.packageName}, cls = ${nextCls},
         services = ${JSON.stringify(data.services)}::text::jsonb, allow_overlap = ${Boolean(conflict)}, updated_at = now()
         where id = ${id.data} returning *`;
       if (data.cls && b.phone) {

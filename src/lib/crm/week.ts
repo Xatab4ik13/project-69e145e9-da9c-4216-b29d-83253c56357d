@@ -27,13 +27,13 @@ export function weekDates(anchor: string): string[] {
   return Array.from({ length: 7 }, (_, index) => addDays(monday, index));
 }
 
-function freeIntervals(dayBookings: Booking[], box: 1 | 2, date: string, today: string, nowMin: number): FreeInterval[] {
+export function freeIntervals(dayBookings: Booking[], box: 1 | 2, date: string, today: string, nowMin: number): FreeInterval[] {
   let cursor = date === today
-    ? Math.max(OPEN_MIN, Math.ceil(nowMin / SLOT_MIN) * SLOT_MIN)
+    ? Math.max(OPEN_MIN, nowMin)
     : OPEN_MIN;
   const intervals: FreeInterval[] = [];
   const sorted = dayBookings
-    .filter((booking) => booking.box === box)
+    .filter((booking) => booking.date === date && booking.box === box && booking.wash !== "cancelled")
     .sort((a, b) => a.start - b.start);
 
   for (const booking of sorted) {

@@ -199,6 +199,21 @@ describe("мойка завершена раньше", () => {
   it("мойка дольше плана не сдвигает расписание, но время записывается", () => {
     expect(finishTiming(b, 660, "2026-12-09", 12 * 60 + 10)).toEqual({ duration: 60, washMinutes: 70 });
   });
+  it.each(["unpaid", "awaiting", "paid"] as const)("14:00–15:00 освобождается в 14:15 независимо от оплаты: %s", (payment) => {
+    const original = { ...kia, id: "early", date: b.date, start: 840, duration: 60, box: 1 as const, wash: "in_progress" as const, payment };
+    const other = { ...original, id: "other", box: 2 as const, duration: 180 };
+    expect(smartSlots([original, other], b.date, 60, b.date, 855).some((s) => s.start === 855)).toBe(false);
+    const timing = finishTiming(original, 840, b.date, 855);
+    const finished = { ...finishWash(original), duration: timing.duration,
+      ...(timing.plannedDuration !== undefined ? { plannedDuration: timing.plannedDuration } : {}),
+      ...(timing.washMinutes !== undefined ? { washMinutes: timing.washMinutes } : {}) };
+    expect(finished).toMatchObject({ duration: 15, plannedDuration: 60, washMinutes: 15, payment });
+    expect(total(finished)).toBe(total(original));
+    expect(smartSlots([finished, other], b.date, 60, b.date, 855)).toContainEqual({ start: 855, box: 1 });
+    expect(smartSlots([finished, other], b.date, 60, b.date, 860)).toContainEqual({ start: 860, box: 1 });
+    const next = { ...original, id: "next", start: 900 };
+    expect(smartSlots([finished, other, next], b.date, 60, b.date, 860).some((s) => s.start === 860)).toBe(false);
+  });
 });
 
 describe("past-time bookings", () => {

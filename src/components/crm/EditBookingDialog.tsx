@@ -49,7 +49,8 @@ export function EditBookingDialog({
       ...chosenExtras.map(({ name, price }) => ({ name, price: classPrice(catalog, name, cls, price) }))]
     : [];
   const duration = isCustom ? custom.duration : pkg ? catalogDuration(catalog, pkg.name, chosenExtras.map((e) => e.name), cls) : 0;
-  const conflict = duration > 0 ? findConflict(bookings, { date: booking.date, box: booking.box, start: booking.start, duration }, booking.id) : undefined;
+  const occupiedDuration = booking.wash === "done" ? booking.duration : duration;
+  const conflict = duration > 0 ? findConflict(bookings, { date: booking.date, box: booking.box, start: booking.start, duration: occupiedDuration }, booking.id) : undefined;
 
   const addCustomExtra = () => {
     const name = customExtraName.trim();
