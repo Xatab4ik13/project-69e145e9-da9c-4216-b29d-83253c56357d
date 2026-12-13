@@ -1,4 +1,5 @@
 import { memo, useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   CalendarPlus, CarFront, ChevronLeft, ChevronRight, Coins, History, Phone, Repeat2,
   Search, Smartphone, UserRoundPlus, Users, WalletCards,
@@ -6,10 +7,12 @@ import {
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CrmPagination } from "@/components/crm/CrmPagination";
 import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIndicator";
+import { ClientCarsEditor } from "@/components/crm/ClientCarsEditor";
+import { api } from "@/lib/crm/api";
 import { fmtDateShort, fmtPhone, rub } from "@/lib/crm/logic";
 import type { Booking } from "@/lib/crm/types";
 import {
-  clientsFromBookings, carClassRoman, clientMetrics, filterClients, paginateClients,
+  clientsFromBookings, classFromCarType, carClassRoman, clientMetrics, filterClients, paginateClients,
   type ClientFilter, type ClientVisitStatus, type CrmClient,
 } from "@/lib/crm/clients";
 import { formatBonuses } from "@/lib/crm/loyalty";
@@ -44,9 +47,14 @@ export function AdminClients({
   const [filter, setFilter] = useState<ClientFilter>("all");
   const [page, setPage] = useState(1);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const garage = useQuery({ queryKey: ["crm-client-cars"], queryFn: api.clientCars });
   const clients = useMemo(
-    () => clientsFromBookings(bookings, today),
-    [bookings, today],
+    () => clientsFromBookings(bookings, today).map((client) => garage.data ? {
+      ...client, cars: garage.data.cars.filter((car) => car.phone === client.phone).map((car, index) => ({
+        id: car.id, name: car.car, carClass: car.cls ?? classFromCarType(car.carType), primary: index === 0,
+      })),
+    } : client),
+    [bookings, today, garage.data],
   );
   const metrics = useMemo(() => clientMetrics(clients, today), [clients, today]);
   const visible = useMemo(() => filterClients(clients, query, filter, today), [clients, filter, query, today]);
@@ -186,18 +194,7 @@ export function AdminClients({
               </button>
 
               <section className="mt-6">
-                <h2 className="flex items-center gap-2 font-semibold"><CarFront className="h-4 w-4 text-crm" /> Автомобили</h2>
-                <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {selected.cars.map((car) => (
-                    <div key={car.id} className="flex items-center gap-3 rounded-lg border border-border p-3">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{car.name}</p>
-                        <p className="mt-1 text-xs text-muted-foreground">{car.primary ? "Основной автомобиль" : "Дополнительный"}</p>
-                      </div>
-                      <span className="shrink-0 rounded-md bg-crm-soft px-2 py-1 text-xs font-semibold text-crm">{carClassRoman(car.carClass)} класс</span>
-                    </div>
-                  ))}
-                </div>
+                <ClientCarsEditor key={selected.phone} client={selected} ready={garage.isSuccess} error={garage.isError} onRetry={() => void garage.refetch()} />
               </section>
 
               <section className="mt-6">

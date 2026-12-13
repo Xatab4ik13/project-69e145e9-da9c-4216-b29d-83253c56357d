@@ -613,6 +613,59 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     return c.json({ accounts: rows });
   });
 
+  /** Saved garage, independent from the immutable car names in booking history. */
+  app.get("/crm/clients/cars", async (c) => {
+    const page = z.coerce.number().int().min(0).max(100000).safeParse(c.req.query("page") ?? 0);
+    if (!page.success) return c.json({ error: "Неверная страница автомобилей" }, 400);
+    const cars = await sql`select id, phone, car, car_type as "carType", cls from client_cars order by last_used_at desc, id limit 200 offset ${page.data * 200}`;
+    return c.json({ cars, max: MAX_CLIENT_CARS });
+  });
+  for (const method of ["post", "put"] as const) {
+    app[method](`/crm/clients/:phone/cars${method === "put" ? "/:id" : ""}`, async (c) => {
+      const phone = z.string().regex(/^\d{10}$/).safeParse(c.req.param("phone"));
+      const id = method === "put" ? z.string().uuid().safeParse(c.req.param("id")) : null;
+      const catalogId = z.string().regex(/^[A-Z0-9_-]{1,80}$/i);
+      const data = await body(c, z.object({ markId: catalogId, modelId: catalogId }));
+      if (!phone.success || (id && !id.success) || !data) return c.json({ error: "Выберите автомобиль из каталога" }, 400);
+      let model, info;
+      try {
+        model = (await carModels(data.markId)).find((m) => m.modelId === data.modelId);
+        if (!model) return c.json({ error: "Модель не найдена в выбранной марке" }, 400);
+        info = await carInfo(data.modelId);
+      } catch (e) { console.error(e); return c.json({ error: "Каталог автомобилей недоступен. Попробуйте ещё раз." }, 502); }
+      const car = model.name, carType = info.body, catalogCls = info.cls;
+      const result = await sql.begin(async (tx) => {
+        await tx`select pg_advisory_xact_lock(hashtext(${"client:" + phone.data}))`;
+        const cars = (await tx`select id, car from client_cars where phone = ${phone.data}`) as { id: string; car: string }[];
+        const carId = id?.success ? id.data : null;
+        if (carId && !cars.some((car) => car.id === carId)) return "missing";
+        if (cars.some((saved) => saved.id !== carId && saved.car.toLocaleLowerCase("ru") === car.toLocaleLowerCase("ru"))) return "duplicate";
+        if (!carId && cars.length >= MAX_CLIENT_CARS) return "limit";
+        const cls = await savedClassOverride(tx, phone.data, car) ?? catalogCls;
+        if (carId) {
+          await tx`update client_cars set car = ${car}, car_type = ${carType}, cls = ${cls},
+            class_override = case when lower(car) = lower(${car}) then class_override else false end, last_used_at = now()
+            where id = ${carId} and phone = ${phone.data}`;
+        } else await rememberClient(tx, phone.data, car, carType, cls);
+        return "ok";
+      });
+      if (result === "missing") return c.json({ error: "Автомобиль не найден. Обновите карточку клиента." }, 404);
+      if (result === "duplicate") return c.json({ error: "Этот автомобиль уже есть у клиента" }, 409);
+      if (result === "limit") return c.json({ error: `Можно сохранить до ${MAX_CLIENT_CARS} автомобилей. Удалите ненужный автомобиль.` }, 409);
+      return c.json({ ok: true }, method === "post" ? 201 : 200);
+    });
+  }
+  app.delete("/crm/clients/:phone/cars/:id", async (c) => {
+    const phone = z.string().regex(/^\d{10}$/).safeParse(c.req.param("phone"));
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    if (!phone.success || !id.success) return c.json({ error: "Неверные данные автомобиля" }, 400);
+    const removed = await sql.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtext(${"client:" + phone.data}))`;
+      return tx`delete from client_cars where id = ${id.data} and phone = ${phone.data} returning id`;
+    });
+    return removed.length ? c.json({ ok: true }) : c.json({ error: "Автомобиль не найден. Обновите карточку клиента." }, 404);
+  });
+
   /** Phone hints for manual booking: clients whose number contains the typed digits, with their cars. */
   app.get("/crm/clients/search", async (c) => {
     const q = (c.req.query("q") ?? "").replace(/\D/g, "").slice(-10);
