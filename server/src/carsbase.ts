@@ -10,6 +10,8 @@ const LOGO_DIR = () => process.env["CARSBASE_LOGO_DIR"] ?? "/var/lib/aquarius/lo
 type FullMark = { id: string; name: string; cyrillic_name: string; models: { id: string; name: string; cyrillic_name: string; year_to: number | null }[] };
 export type CarHit = { modelId: string; markId: string; name: string };
 export type CarInfo = { cls: CarClass; body: string };
+export type CarMark = { id: string; name: string; cyrillicName: string };
+type CatalogModel = CarHit & { search: string; markName: string; markCyrillicName: string; modelName: string; cyrillicName: string };
 
 async function get<T>(path: string): Promise<T> {
   const sep = path.includes("?") ? "&" : "?";
@@ -18,12 +20,13 @@ async function get<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-let full: { at: number; list: (CarHit & { search: string })[] } | null = null;
+let full: { at: number; list: CatalogModel[] } | null = null;
 async function models() {
   if (full && Date.now() - full.at < DAY) return full.list;
   const { data } = await get<{ data: FullMark[] }>("/full");
   const list = data.flatMap((m) => m.models.map((md) => ({
     modelId: md.id, markId: m.id, name: `${m.name} ${md.name}`,
+    markName: m.name, markCyrillicName: m.cyrillic_name ?? "", modelName: md.name, cyrillicName: md.cyrillic_name ?? "",
     search: `${m.name} ${md.name} ${m.cyrillic_name} ${md.cyrillic_name}`.toLowerCase(),
   })));
   full = { at: Date.now(), list };
@@ -35,6 +38,18 @@ export async function searchCars(q: string): Promise<CarHit[]> {
   if (!words.length) return [];
   return (await models()).filter((m) => words.every((w) => m.search.includes(w))).slice(0, 12)
     .map(({ modelId, markId, name }) => ({ modelId, markId, name }));
+}
+
+export async function carMarks(): Promise<CarMark[]> {
+  const marks = new Map<string, CarMark>();
+  for (const m of await models()) marks.set(m.markId, { id: m.markId, name: m.markName, cyrillicName: m.markCyrillicName });
+  return [...marks.values()].sort((a, b) => a.name.localeCompare(b.name, "ru", { numeric: true }));
+}
+
+export async function carModels(markId: string) {
+  return (await models()).filter((m) => m.markId === markId)
+    .map(({ modelId, markId, name, modelName, cyrillicName }) => ({ modelId, markId, name, modelName, cyrillicName }))
+    .sort((a, b) => a.modelName.localeCompare(b.modelName, "ru", { numeric: true }));
 }
 
 const infoCache = new Map<string, { at: number; info: CarInfo }>();

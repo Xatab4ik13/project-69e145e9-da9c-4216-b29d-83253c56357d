@@ -18,13 +18,14 @@ import { AdminWeekSchedule } from "@/components/crm/AdminWeekSchedule";
 import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIndicator";
 import { EditBookingDialog } from "@/components/crm/EditBookingDialog";
 import { EditPhoneDialog } from "@/components/crm/EditPhoneDialog";
+import { CarPickerDialog } from "@/components/crm/CarPickerDialog";
 import { MobileAdminHeader, MobileAdminNavigation, MobileSchedule } from "@/components/crm/MobileSchedule";
 import { TONE } from "@/components/crm/booking-tone";
 import { carTypeForClass, classFromCarType } from "@/lib/crm/clients";
 import type { Booking, BookingSource, PaymentMethod } from "@/lib/crm/types";
 import { METHOD_LABEL, SOURCE_LABEL, type CrmRole } from "@/lib/crm/types";
 import { SLOT_MIN, DEMO_TODAY, EXTRAS, PACKAGES } from "@/lib/crm/mock";
-import { api, bookingPatch, type ApiError, type CarHit, type ClientCar, type ClientHint, type NewBooking } from "@/lib/crm/api";
+import { api, bookingPatch, type ApiError, type ClientCar, type ClientHint, type NewBooking } from "@/lib/crm/api";
 import { MIN_WASH_MIN, catalogDuration, classPrice } from "@/lib/crm/booking-rules";
 import { CLASS_LABEL } from "@/lib/crm/car-class";
 import type { CatalogService } from "@/lib/crm/services";
@@ -815,7 +816,7 @@ function NewBookingDialog({
   const [phone, setPhone] = useState("");
   const [car, setCar] = useState("");
   const [carPick, setCarPick] = useState<{ cls: 1 | 2 | 3 | 4; body: string } | null>(null);
-  const [hits, setHits] = useState<CarHit[] | null>(null);
+  const [carPickerOpen, setCarPickerOpen] = useState(false);
   const [clientHints, setClientHints] = useState<ClientHint[]>([]);
   const [phoneFocus, setPhoneFocus] = useState(false);
   const [catalog, setCatalog] = useState<CatalogService[] | null>(null);
@@ -831,18 +832,11 @@ function NewBookingDialog({
     if (open) {
       setSlot(null);
       setPhone(initial?.phone ?? ""); setCar(initial?.car ?? ""); setPkgName("Комфорт"); setExtras([]);
-      setCustomName(""); setCustomPrice(""); setCustomMinutes(""); setError(""); setHits(null);
+      setCustomName(""); setCustomPrice(""); setCustomMinutes(""); setError(""); setCarPickerOpen(false);
       setCarPick(initial?.car && initial.cls ? { cls: initial.cls, body: initial.carType ?? "" } : null);
     }
   }, [open, initial]);
   useEffect(() => { if (open && !catalog) api.prices().then(setCatalog, () => {}); }, [open, catalog]);
-  useEffect(() => {
-    const q = car.trim();
-    if (!open || carPick || q.length < 2) { setHits(null); return; }
-    let alive = true;
-    const t = setTimeout(() => api.searchCars(q).then((r) => alive && setHits(r), () => alive && setHits([])), 250);
-    return () => { alive = false; clearTimeout(t); };
-  }, [car, carPick, open]);
   useEffect(() => {
     if (!open || phone.length < 3) { setClientHints([]); return; }
     let alive = true;
@@ -852,12 +846,8 @@ function NewBookingDialog({
   const clientCars = clientHints.find((h) => h.phone === phone)?.cars ?? [];
   const phoneHints = phoneFocus && phone.length < 10 ? clientHints : [];
   const pickClientCar = (c: ClientCar) => {
-    setHits(null); setError(""); setCar(c.car);
+    setError(""); setCar(c.car);
     setCarPick(c.cls ? { cls: c.cls, body: c.carType } : null);
-  };
-  const pickCar = (h: CarHit) => {
-    setHits(null); setCar(h.name);
-    api.carInfo(h.modelId).then((i) => setCarPick(i), () => setError("Не удалось определить класс машины."));
   };
   const cls = carPick?.cls ?? 1;
 
@@ -924,17 +914,11 @@ function NewBookingDialog({
               ))}
             </div>
           )}
-          <div className="relative">
-            <input aria-label="Автомобиль" className={field} placeholder="Марка или модель" value={car}
-              onChange={(e) => { setCar(e.target.value); setCarPick(null); }} />
+          <div>
+            <button type="button" aria-label="Выбрать марку и модель" onClick={() => setCarPickerOpen(true)} className={`${field} flex items-center justify-between gap-3 text-left`}>
+              <span className="min-w-0 break-words">{car || "Выбрать марку и модель"}</span><ChevronRight aria-hidden="true" className="size-5 shrink-0 text-muted-foreground" />
+            </button>
             {carPick && <p className="mt-1 text-muted-foreground">{carPick.body} · {CLASS_LABEL[carPick.cls]} класс</p>}
-            {hits && (
-              <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl border border-border bg-background shadow-lg sm:rounded-lg">
-                {hits.length === 0 ? <li className="px-4 py-3 text-muted-foreground sm:px-3 sm:py-2">Ничего не найдено</li> : hits.map((h) => (
-                  <li key={h.modelId}><button type="button" onClick={() => pickCar(h)} className="min-h-12 w-full px-4 py-3 text-left hover:bg-muted sm:min-h-0 sm:px-3 sm:py-2">{h.name}</button></li>
-                ))}
-              </ul>
-            )}
           </div>
           <select aria-label="Комплекс мойки" className={field} value={pkgName} onChange={(e) => { setPkgName(e.target.value); setSlot(null); }}>
             {PACKAGES.map((p) => <option key={p.name} value={p.name}>{p.name} · {rub(classPrice(catalog, p.name, cls, p.price))}</option>)}
@@ -1002,6 +986,7 @@ function NewBookingDialog({
           {error && <p className="text-destructive">{error}</p>}
           <button type="button" disabled={busy} onClick={submit} className="disabled:opacity-60 min-h-14 w-full rounded-xl bg-crm px-4 py-4 text-base font-semibold text-crm-foreground sm:min-h-0 sm:rounded-lg sm:py-2.5 sm:text-sm">Создать запись</button>
         </div>
+        {carPickerOpen && <CarPickerDialog onClose={() => setCarPickerOpen(false)} onSelect={(name, info) => { setCar(name); setCarPick(info); setSlot(null); setError(""); }} />}
       </DialogContent>
     </Dialog>
   );

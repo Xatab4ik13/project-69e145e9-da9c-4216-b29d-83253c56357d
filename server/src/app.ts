@@ -6,7 +6,7 @@ import { checkTotal, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_
 import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
-import { carInfo, logoFile, searchCars } from "./carsbase";
+import { carInfo, carMarks, carModels, logoFile, searchCars } from "./carsbase";
 import { notifyAll, vapidPublicKey } from "./push";
 import { sendTelegramCode } from "./telegram";
 import { sendSmsCode } from "./sms";
@@ -166,6 +166,14 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   };
 
   // ---------- автомобили (Cars Base) ----------
+  app.get("/cars/marks", async (c) => {
+    try { return c.json({ marks: await carMarks() }); } catch (e) { console.error(e); return c.json({ error: "Каталог автомобилей недоступен" }, 502); }
+  });
+  app.get("/cars/models", async (c) => {
+    const mark = c.req.query("mark") ?? "";
+    if (!/^[A-Z0-9_-]{1,80}$/i.test(mark)) return c.json({ error: "Неверная марка" }, 400);
+    try { return c.json({ models: await carModels(mark) }); } catch (e) { console.error(e); return c.json({ error: "Каталог автомобилей недоступен" }, 502); }
+  });
   app.get("/cars/search", async (c) => {
     const q = (c.req.query("q") ?? "").trim().slice(0, 60);
     if (q.length < 2) return c.json({ cars: [] });

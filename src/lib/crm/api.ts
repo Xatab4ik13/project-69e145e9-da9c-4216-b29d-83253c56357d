@@ -40,9 +40,13 @@ export type SiteBooking = { date: string; start: number; car: string; carType: s
 
 export type CarHit = { modelId: string; markId: string; name: string };
 export type CarInfo = { cls: 1 | 2 | 3 | 4; body: string };
+export type CarMark = { id: string; name: string; cyrillicName: string };
+export type CarModel = CarHit & { modelName: string; cyrillicName: string };
 export const carLogoUrl = (markId: string) => `${BASE}/cars/logo/${encodeURIComponent(markId)}`;
 
 export const api = {
+  carMarks: () => request<{ marks: CarMark[] }>("/cars/marks").then((r) => r.marks),
+  carModels: (markId: string) => request<{ models: CarModel[] }>(`/cars/models?mark=${encodeURIComponent(markId)}`).then((r) => r.models),
   searchCars: (q: string) => request<{ cars: CarHit[] }>(`/cars/search?q=${encodeURIComponent(q)}`).then((r) => r.cars),
   carInfo: (modelId: string) => request<CarInfo>(`/cars/info?model=${encodeURIComponent(modelId)}`),
   login: (login: string, password: string) => request<CrmUser>("/auth/login", json("POST", { login, password })),
