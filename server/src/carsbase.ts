@@ -15,7 +15,13 @@ type CatalogModel = CarHit & { search: string; markName: string; markCyrillicNam
 
 async function get<T>(path: string): Promise<T> {
   const sep = path.includes("?") ? "&" : "?";
-  const res = await fetch(`${BASE}${path}${sep}token=${encodeURIComponent(token())}`);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}${sep}token=${encodeURIComponent(token())}`);
+  } catch {
+    // Ошибка сети печатает URL с ключом — не пускаем его в логи.
+    throw new Error(`Cars Base недоступен: ${path.split("?")[0]}`);
+  }
   if (!res.ok) throw new Error(`Cars Base ${res.status}`);
   return (await res.json()) as T;
 }
@@ -23,7 +29,13 @@ async function get<T>(path: string): Promise<T> {
 let full: { at: number; list: CatalogModel[] } | null = null;
 async function models() {
   if (full && Date.now() - full.at < DAY) return full.list;
-  const { data } = await get<{ data: FullMark[] }>("/full");
+  let data: FullMark[];
+  try {
+    ({ data } = await get<{ data: FullMark[] }>("/full"));
+  } catch (e) {
+    if (full) { full.at = Date.now() - DAY + 10 * 60_000; return full.list; } // старый каталог, повтор через 10 мин
+    throw e;
+  }
   const list = data.flatMap((m) => m.models.map((md) => ({
     modelId: md.id, markId: m.id, name: `${m.name} ${md.name}`,
     markName: m.name, markCyrillicName: m.cyrillic_name ?? "", modelName: md.name, cyrillicName: md.cyrillic_name ?? "",
