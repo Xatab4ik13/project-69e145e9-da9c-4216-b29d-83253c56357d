@@ -69,6 +69,11 @@ const infoCache = new Map<string, { at: number; info: CarInfo }>();
 export async function carInfo(modelId: string): Promise<CarInfo> {
   const hit = infoCache.get(modelId);
   if (hit && Date.now() - hit.at < DAY) return hit.info;
+  try { return await loadInfo(modelId); }
+  catch (e) { if (hit) return hit.info; throw e; } // при сбое Cars Base — прежний класс
+}
+
+async function loadInfo(modelId: string): Promise<CarInfo> {
   const id = encodeURIComponent(modelId);
   const gens = (await get<{ data: { id: string; year_from: number }[] }>(`/generations?model_id=${id}&pageSize=100`)).data;
   const gen = gens.sort((a, b) => b.year_from - a.year_from)[0];
