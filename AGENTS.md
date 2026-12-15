@@ -46,3 +46,4 @@ use the editor.
 - Daily recurring expenses accrue by calendar date in src/lib/crm/finance.ts; payments use the existing finance_ops article and settle accrual without double-counting, while breakeven uses the full month's plan.
 - New public and CRM orders explicitly initialize parking compensation through defaultParkingCompensation; existing rows and explicit opt-outs are never reinitialized, so old bills and paid history remain unchanged.
 - Yandex Metrika and Webmaster tag live in src/lib/metrika.ts, injected from __root head and skipped on the CRM host and /admin — so CRM staff traffic stays out of site stats.
+- Box blocks have their own box_blocks table and enter availability only via withBlocks() (src/lib/crm/box-blocks.ts), never as bookings — reports stay order-only.

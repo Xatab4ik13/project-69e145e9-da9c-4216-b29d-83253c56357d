@@ -1,5 +1,6 @@
 import type { LoyaltyAccount } from "./loyalty";
 import type { Booking, CrmRole } from "./types";
+import type { BoxBlock } from "./box-blocks";
 import type { CatalogService } from "./services";
 import type { FinOp, PlanOverrides } from "./finance";
 
@@ -67,6 +68,9 @@ export const api = {
     request<{ booking: Booking }>(`/crm/bookings/${id}/car`, json("PUT", { markId, modelId })).then((r) => r.booking),
   setParkingCompensation: (id: string, enabled: boolean) =>
     request<{ booking: Booking }>(`/crm/bookings/${id}/parking`, json("PUT", { enabled })).then((r) => r.booking),
+  blocks: (from: string, to: string) => request<{ blocks: BoxBlock[] }>(`/crm/blocks?from=${from}&to=${to}`).then((r) => r.blocks),
+  createBlock: (b: Omit<BoxBlock, "id">) => request<{ block: BoxBlock }>("/crm/blocks", json("POST", b)).then((r) => r.block),
+  removeBlock: (id: string) => request<{ ok: true }>(`/crm/blocks/${id}`, { method: "DELETE" }),
   finance: () => request<{ ops: FinOp[]; overrides: PlanOverrides }>("/crm/finance"),
   addOp: ({ id: _id, ...op }: FinOp) => request<{ op: FinOp }>("/crm/finance/ops", json("POST", op)).then((r) => r.op),
   removeOp: (id: string) => request<{ ok: true }>(`/crm/finance/ops/${id}`, { method: "DELETE" }),

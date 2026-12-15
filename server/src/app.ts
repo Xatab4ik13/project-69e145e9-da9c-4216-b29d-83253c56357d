@@ -3,6 +3,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { SQL } from "bun";
 import { checkTotal, defaultParkingCompensation, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours, canBookPast } from "../../src/lib/crm/logic";
+import { isBlockId, validBlock, withBlocks, type BoxBlock } from "../../src/lib/crm/box-blocks";
 import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
@@ -147,6 +148,12 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   const dayBookings = async (tx: SQL, date: string) =>
     ((await tx`select * from bookings where date = ${date} and wash <> 'cancelled'`) as Row[]).map(toBooking);
 
+  type BlockRow = { id: string; date: string; box: number; start_min: number; end_min: number };
+  const toBlock = (r: BlockRow): BoxBlock => ({ id: r.id, date: r.date, box: r.box as 1 | 2, start: r.start_min, end: r.end_min });
+  /** Occupied time of a day: live bookings plus the hours the owner closed a box. */
+  const dayBusy = async (tx: SQL, date: string) =>
+    withBlocks(await dayBookings(tx, date), ((await tx`select * from box_blocks where date = ${date}`) as BlockRow[]).map(toBlock));
+
   const loadCatalog = async () => {
     const [row] = await sql`select data from price_catalog where id = 1`;
     return row ? (typeof row.data === "string" ? JSON.parse(row.data) : row.data) : DEFAULT_SERVICE_CATALOG;
@@ -202,7 +209,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const duration = catalogDuration(await loadCatalog(), c.req.query("pkg") ?? "", extras, cls);
     const { today, nowMin } = now();
     if (date.data < today || date.data > addDays(today, BOOK_AHEAD_DAYS)) return c.json({ duration, slots: [] });
-    const slots = smartSlots(await dayBookings(sql, date.data), date.data, duration, today, nowMin, MIN_WASH_MIN);
+    const slots = smartSlots(await dayBusy(sql, date.data), date.data, duration, today, nowMin, MIN_WASH_MIN);
     return c.json({ duration, slots: slots.map((s) => s.start) });
   });
 
@@ -248,7 +255,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
         if (bonus > maxRedemption(checkTotal(data), balance)) return "bonus" as const;
       }
       await tx`select pg_advisory_xact_lock(hashtext(${data.date}))`;
-      const list = await dayBookings(tx, data.date);
+      const list = await dayBusy(tx, data.date);
       const box = smartSlots(list, data.date, duration, today, nowMin, MIN_WASH_MIN).find((sl) => sl.start === data.start)?.box;
       if (!box) return null;
       const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed, bonus, parking_compensation)
@@ -706,13 +713,15 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     if ((past && !canBookPast(c.get("user").role)) || !withinHours(data.start, data.duration)) return c.json({ error: "Это время недоступно" }, 409);
     const created = await sql.begin(async (tx) => {
       await tx`select pg_advisory_xact_lock(hashtext(${data.date}))`;
-      if (findConflict(await dayBookings(tx, data.date), { date: data.date, box: data.box, start: data.start, duration: data.duration })) return null;
+      const taken = findConflict(await dayBusy(tx, data.date), { date: data.date, box: data.box, start: data.start, duration: data.duration });
+      if (taken) return isBlockId(taken.id) ? ("blocked" as const) : null;
       const [row] = await tx`insert into bookings (date, box, start_min, duration, car, car_type, cls, phone, source, package_name, services, confirmed, parking_compensation)
         values (${data.date}, ${data.box}, ${data.start}, ${data.duration}, ${data.car}, ${data.carType}, ${data.cls ?? null}, ${data.phone}, 'admin', ${data.packageName}, ${JSON.stringify(data.services)}::text::jsonb, ${past}, ${defaultParkingCompensation(data)})
         returning *`;
       await rememberClient(tx, data.phone, data.car, data.carType, data.cls ?? null);
       return toBooking(row as Row);
     }).catch(overlapAsNull);
+    if (created === "blocked") return c.json({ error: `Бокс ${data.box} закрыт на это время. Выберите другое время или снимите блокировку.` }, 409);
     if (!created) return c.json({ error: "Это время только что заняли. Выберите другое." }, 409);
     if (!past) {
       void notifyAll(sql, newBookingPush(created)).catch((e) => console.error("push", e));
@@ -903,6 +912,39 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const [row] = await sql`insert into finance_ops (date, kind, article, washer, name, amount)
       values (${data.date}, ${data.kind}, ${data.article ?? null}, ${data.washer ?? null}, ${data.name}, ${data.amount}) returning *`;
     return c.json({ op: toOp(row as OpRow) }, 201);
+  });
+
+  /** Closed box hours: both roles see them, only the owner sets and lifts them. Existing bookings are never touched. */
+  app.get("/crm/blocks", async (c) => {
+    const from = dateSchema.safeParse(c.req.query("from"));
+    const to = dateSchema.safeParse(c.req.query("to"));
+    if (!from.success || !to.success) return c.json({ error: "Неверный период" }, 400);
+    const rows = await sql`select * from box_blocks where date between ${from.data} and ${to.data} order by date, start_min`;
+    return c.json({ blocks: (rows as BlockRow[]).map(toBlock) });
+  });
+
+  app.post("/crm/blocks", async (c) => {
+    const denied = ownerOnly(c);
+    if (denied) return denied;
+    const data = await body(c, z.object({ date: dateSchema, box: z.union([z.literal(1), z.literal(2)]), start: z.number().int(), end: z.number().int() }));
+    if (!data || !validBlock(data.start, data.end)) return c.json({ error: "Проверьте время блокировки" }, 400);
+    const row = await sql.begin(async (tx) => {
+      // Same day lock as booking creation, so a booking cannot slip in while the box is being closed.
+      await tx`select pg_advisory_xact_lock(hashtext(${data.date}))`;
+      const [created] = await tx`insert into box_blocks (date, box, start_min, end_min) values (${data.date}, ${data.box}, ${data.start}, ${data.end}) returning *`;
+      return created as BlockRow;
+    });
+    return c.json({ block: toBlock(row) }, 201);
+  });
+
+  app.delete("/crm/blocks/:id", async (c) => {
+    const denied = ownerOnly(c);
+    if (denied) return denied;
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "Неверная блокировка" }, 400);
+    const removed = await sql`delete from box_blocks where id = ${id.data} returning id`;
+    if (!removed.length) return c.json({ error: "Блокировка не найдена" }, 404);
+    return c.json({ ok: true });
   });
 
   /** Owner-only hard delete of a booking in any state, with its bank payment records. */

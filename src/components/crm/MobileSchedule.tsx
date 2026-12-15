@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Bell, Building2, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, HandCoins, LayoutDashboard, Menu, Plus, Search, Star, User, Wallet, Wrench,
-  LogOut,
+  LogOut, Lock,
   Smartphone,
 } from "lucide-react";
 import { aquarius_logo as logo } from "@/assets/images";
@@ -10,6 +10,7 @@ import { TONE } from "@/components/crm/booking-tone";
 import { bookingState, fmtDateShort, fmtTime, rub, total } from "@/lib/crm/logic";
 import { useWashClock } from "@/lib/crm/use-wash-clock";
 import { SOURCE_LABEL, type Booking, type CrmRole } from "@/lib/crm/types";
+import type { BoxBlock } from "@/lib/crm/box-blocks";
 import { STATE_LABEL } from "@/lib/crm/logic";
 
 export type MobileAdminSection =
@@ -142,7 +143,11 @@ export function MobileSchedule({
   onShowWeek,
   onSelect,
   onFindFree,
+  blocks = [],
+  onBlock,
 }: {
+  blocks?: BoxBlock[];
+  onBlock?: (box: 1 | 2) => void;
   date: string;
   bookings: Booking[];
   query: string;
@@ -217,11 +222,24 @@ export function MobileSchedule({
         <Plus className="h-4 w-4" /> Новая запись
       </button>
 
+      {onBlock && (
+        <button type="button" onClick={() => onBlock(box)} className="mt-2 flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-3 text-sm font-semibold">
+          <Lock className="h-4 w-4" /> Заблокировать бокс
+        </button>
+      )}
+
       <section aria-label={`Записи, бокс ${box}`} className="mt-4 space-y-3">
+        {blocks.filter((b) => b.box === box).sort((a, b) => a.start - b.start).map((b) => {
+          const text = <><Lock className="h-4 w-4 shrink-0" /><span className="font-semibold">Бокс закрыт</span><span className="ml-auto tabular-nums">{fmtTime(b.start)}–{fmtTime(b.end)}</span></>;
+          const cls = "flex w-full items-center gap-2 rounded-xl border border-muted-foreground/50 bg-muted px-4 py-3 text-left text-sm text-muted-foreground";
+          return onBlock
+            ? <button key={b.id} type="button" onClick={() => onBlock(box)} aria-label={`Бокс ${box} закрыт ${fmtTime(b.start)}–${fmtTime(b.end)}. Изменить блокировку`} className={cls}>{text}</button>
+            : <div key={b.id} className={cls}>{text}</div>;
+        })}
         {boxBookings.map((booking) => (
           <MobileBookingCard key={booking.id} booking={booking} onClick={() => onSelect(booking.id)} />
         ))}
-        {boxBookings.length === 0 && (
+        {boxBookings.length === 0 && blocks.every((b) => b.box !== box) && (
           <div className="rounded-xl border border-border bg-background px-4 py-8 text-center">
             <p className="font-medium">Записей нет</p>
             <p className="mt-1 text-sm text-muted-foreground">В этом боксе время пока свободно.</p>

@@ -1,6 +1,7 @@
 import type { Booking } from "./types";
 import { CLOSE_MIN, OPEN_MIN, addDays } from "./logic";
 import { SLOT_MIN } from "./mock";
+import { withBlocks, type BoxBlock } from "./box-blocks";
 
 export interface FreeInterval {
   start: number;
@@ -48,10 +49,12 @@ export function freeIntervals(dayBookings: Booking[], box: 1 | 2, date: string, 
 }
 
 /** A compact week overview; cancelled orders neither count nor occupy a box. */
-export function summarizeWeek(list: Booking[], anchor: string, today: string, nowMin: number): WeekDaySummary[] {
+export function summarizeWeek(list: Booking[], anchor: string, today: string, nowMin: number, blocks: BoxBlock[] = []): WeekDaySummary[] {
   return weekDates(anchor).map((date) => {
     const dayBookings = list.filter((booking) => booking.date === date && booking.wash !== "cancelled");
     const isPast = date < today;
+    // Closed box hours are not free, but they are neither bookings nor occupied wash time.
+    const busy = withBlocks(dayBookings, blocks);
     return {
       date,
       isToday: date === today,
@@ -59,8 +62,8 @@ export function summarizeWeek(list: Booking[], anchor: string, today: string, no
       bookingCount: dayBookings.length,
       occupiedMinutes: dayBookings.reduce((sum, booking) => sum + booking.duration, 0),
       free: {
-        1: isPast ? [] : freeIntervals(dayBookings, 1, date, today, nowMin),
-        2: isPast ? [] : freeIntervals(dayBookings, 2, date, today, nowMin),
+        1: isPast ? [] : freeIntervals(busy, 1, date, today, nowMin),
+        2: isPast ? [] : freeIntervals(busy, 2, date, today, nowMin),
       },
     };
   });

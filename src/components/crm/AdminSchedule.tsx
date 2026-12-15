@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight, Banknote, Bell, Building2, Calendar, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp,
-  Clock, CreditCard, HandCoins, LayoutDashboard, LogOut, Pencil, Phone, Plus, Search, Smartphone, Star, User, Wallet, Wrench, X,
+  Clock, CreditCard, HandCoins, LayoutDashboard, Lock, LogOut, Pencil, Phone, Plus, Search, Smartphone, Star, User, Wallet, Wrench, X,
 } from "lucide-react";
 import { aquarius_logo as logo } from "@/assets/images";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,6 +19,8 @@ import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIn
 import { EditBookingDialog } from "@/components/crm/EditBookingDialog";
 import { EditPhoneDialog } from "@/components/crm/EditPhoneDialog";
 import { CarPickerDialog } from "@/components/crm/CarPickerDialog";
+import { BoxBlockDialog } from "@/components/crm/BoxBlockDialog";
+import { withBlocks, type BoxBlock } from "@/lib/crm/box-blocks";
 import { MobileAdminHeader, MobileAdminNavigation, MobileSchedule } from "@/components/crm/MobileSchedule";
 import { TONE } from "@/components/crm/booking-tone";
 import { carTypeForClass, classFromCarType } from "@/lib/crm/clients";
@@ -53,6 +55,11 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const [query, setQuery] = useState("");
   const [source, setSource] = useState<"all" | BookingSource>("all");
   const [newOpen, setNewOpen] = useState<NewBookingInitial | null>(null);
+  /** Hours when the owner closed a box; they occupy time for new bookings but are never orders. */
+  const [blocks, setBlocks] = useState<BoxBlock[]>([]);
+  const [blockOpen, setBlockOpen] = useState<1 | 2 | null>(null);
+  const busyBookings = useMemo(() => withBlocks(bookings, blocks), [bookings, blocks]);
+  const dayBlocks = useMemo(() => blocks.filter((b) => b.date === date), [blocks, date]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [phoneEditingId, setPhoneEditingId] = useState<string | null>(null);
   const [carEditingId, setCarEditingId] = useState<string | null>(null);
@@ -121,6 +128,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
       (list) => { setBookings(list); setLoadError(""); },
       (e: ApiError) => (e.status === 401 ? onLogout() : setLoadError(e.message)),
     );
+    api.blocks(from, to).then(setBlocks, () => {});
   }, [from, to, onLogout]);
   useEffect(() => {
     load();
@@ -181,6 +189,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
         <AdminWeekSchedule
           date={date}
           bookings={bookings}
+          blocks={blocks}
           today={today}
           nowMin={nowMin}
           onDateChange={setDate}
@@ -203,7 +212,12 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           <span className="min-w-60 text-center text-lg font-semibold">{fmtDateLong(date)}</span>
           <button type="button" aria-label="Следующий день" onClick={() => setDate(addDays(date, 1))} className="rounded-lg border border-border p-2"><ChevronRight className="h-4 w-4" /></button>
           <button type="button" onClick={() => setDate(today)} className="ml-3 rounded-lg border border-border px-4 py-2 font-medium">Сегодня</button>
-          <button type="button" onClick={() => setNewOpen({ box: 1, start: 12 * 60 })} className="ml-auto inline-flex items-center gap-2 rounded-lg bg-crm px-5 py-2.5 font-semibold text-crm-foreground">
+          {role === "owner" && (
+            <button type="button" onClick={() => setBlockOpen(1)} className="ml-auto inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2.5 font-semibold">
+              <Lock className="h-4 w-4" /> Заблокировать бокс
+            </button>
+          )}
+          <button type="button" onClick={() => setNewOpen({ box: 1, start: 12 * 60 })} className={`${role === "owner" ? "" : "ml-auto "}inline-flex items-center gap-2 rounded-lg bg-crm px-5 py-2.5 font-semibold text-crm-foreground`}>
             <Plus className="h-4 w-4" /> Новая запись
           </button>
         </div>
@@ -228,7 +242,9 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
         <Grid
           date={date}
           bookings={visible}
-          occupiedBookings={bookings}
+          occupiedBookings={busyBookings}
+          blocks={dayBlocks}
+          {...(role === "owner" ? { onBlock: setBlockOpen } : {})}
           selectedId={selectedId}
           onSelect={setSelectedId}
           onAdd={(box, start) => setNewOpen({ box, start })}
@@ -248,6 +264,8 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onShowWeek={() => changeScheduleView("week")}
           onSelect={(id) => { setSelectedId(id); setMobileOrderOpen(true); }}
           onFindFree={(box) => setNewOpen({ box, start: 12 * 60 })}
+          blocks={dayBlocks}
+          {...(role === "owner" ? { onBlock: setBlockOpen } : {})}
         />
       )}
 
@@ -335,11 +353,32 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
         }}
       />}
 
+      {blockOpen && (
+        <BoxBlockDialog
+          date={date}
+          today={today}
+          nowMin={nowMin}
+          initialBox={blockOpen}
+          blocks={blocks}
+          bookings={bookings}
+          onClose={() => setBlockOpen(null)}
+          onCreate={async (block) => {
+            const saved = await api.createBlock(block);
+            setBlocks((list) => [...list, saved]);
+            setBlockOpen(null);
+          }}
+          onRemove={async (id) => {
+            await api.removeBlock(id);
+            setBlocks((list) => list.filter((b) => b.id !== id));
+          }}
+        />
+      )}
+
       <NewBookingDialog
         open={!!newOpen}
         initial={newOpen}
         date={date}
-        bookings={bookings}
+        bookings={busyBookings}
         allowPast={canBookPast(role)}
         onClose={() => setNewOpen(null)}
         onCreate={async (draft) => {
@@ -426,8 +465,10 @@ function Sidebar({
 }
 
 function Grid({
-  date, bookings, occupiedBookings, selectedId, onSelect, onAdd, allowPast = false,
+  date, bookings, occupiedBookings, blocks, onBlock, selectedId, onSelect, onAdd, allowPast = false,
 }: {
+  blocks: BoxBlock[];
+  onBlock?: (box: 1 | 2) => void;
   date: string;
   bookings: Booking[];
   occupiedBookings: Booking[];
@@ -501,6 +542,18 @@ function Grid({
                     {!past && <span className="flex items-center gap-1 text-xs font-semibold opacity-60 group-hover:opacity-100"><Plus className="h-4 w-4" />Записать</span>}
                   </button>
                 );
+              })}
+              {blocks.filter((b) => b.box === box).map((b) => {
+                const label = `Бокс ${box} закрыт ${fmtTime(b.start)}–${fmtTime(b.end)}`;
+                const style = {
+                  top: (b.start - OPEN_MIN) * PX_PER_MIN + 2, height: (b.end - b.start) * PX_PER_MIN - 4,
+                  backgroundImage: "repeating-linear-gradient(45deg, transparent 0 10px, color-mix(in oklab, var(--muted-foreground) 18%, transparent) 10px 20px)",
+                };
+                const body = <><Lock className="h-4 w-4 shrink-0" /><span className="font-semibold">Бокс закрыт</span><span className="tabular-nums">{fmtTime(b.start)} – {fmtTime(b.end)}</span></>;
+                const cls = "absolute inset-x-2 flex items-start gap-2 overflow-hidden rounded-lg border border-muted-foreground/50 bg-muted px-3 py-2 text-left text-muted-foreground";
+                return onBlock
+                  ? <button key={b.id} type="button" onClick={() => onBlock(box)} onDoubleClick={(e) => e.stopPropagation()} aria-label={`${label}. Изменить блокировку`} className={cls} style={style}>{body}</button>
+                  : <div key={b.id} role="img" aria-label={label} onDoubleClick={(e) => e.stopPropagation()} className={cls} style={style}>{body}</div>;
               })}
               {bookings.filter((b) => b.box === box).map((b) => (
                 <BookingCard key={b.id} b={b} selected={b.id === selectedId} onClick={() => onSelect(b.id)} />

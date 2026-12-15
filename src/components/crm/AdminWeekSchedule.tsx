@@ -4,10 +4,12 @@ import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIn
 import { addDays, fmtDateLong, fmtDateShort, fmtTime } from "@/lib/crm/logic";
 import { summarizeWeek, type FreeInterval } from "@/lib/crm/week";
 import type { Booking } from "@/lib/crm/types";
+import type { BoxBlock } from "@/lib/crm/box-blocks";
 
 interface Props {
   date: string;
   bookings: Booking[];
+  blocks?: BoxBlock[];
   today: string;
   nowMin: number;
   onDateChange: (date: string) => void;
@@ -27,8 +29,8 @@ const dayLabel = (date: string) => {
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${fmtDateShort(date)}`;
 };
 
-export function AdminWeekSchedule({ date, bookings, today, nowMin, onDateChange, onOpenDay, onViewChange }: Props) {
-  const days = useMemo(() => summarizeWeek(bookings, date, today, nowMin), [bookings, date, today, nowMin]);
+export function AdminWeekSchedule({ date, bookings, blocks, today, nowMin, onDateChange, onOpenDay, onViewChange }: Props) {
+  const days = useMemo(() => summarizeWeek(bookings, date, today, nowMin, blocks), [bookings, blocks, date, today, nowMin]);
   const title = `${fmtDateShort(days[0]!.date)} — ${fmtDateShort(days[6]!.date)} ${days[6]!.date.slice(0, 4)}`;
 
   return (

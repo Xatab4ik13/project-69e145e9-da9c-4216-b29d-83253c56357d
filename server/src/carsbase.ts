@@ -27,6 +27,8 @@ async function get<T>(path: string): Promise<T> {
 }
 
 let full: { at: number; list: CatalogModel[] } | null = null;
+/** Tests only: forget the in-memory catalog so files do not leak it into each other. */
+export const resetCarCatalog = () => { full = null; };
 async function models() {
   if (full && Date.now() - full.at < DAY) return full.list;
   let data: FullMark[];
