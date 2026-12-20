@@ -42,6 +42,7 @@ export function AdminWashers({ bookings, ops, today }: Props) {
   const earned = washers.reduce((sum, washer) => sum + washer.earned, 0);
   const paid = washers.reduce((sum, washer) => sum + washer.paid, 0);
   const owed = washers.reduce((sum, washer) => sum + washer.owed, 0);
+  const cars = washers.reduce((sum, washer) => sum + washer.cars, 0);
 
   return (
     <main className="min-h-0 min-w-0 flex-1 overflow-y-auto bg-crm-surface px-4 py-4 pb-24 md:bg-background md:px-6 md:pb-6 md:pt-5">
@@ -90,21 +91,23 @@ export function AdminWashers({ bookings, ops, today }: Props) {
         )}
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Kpi label="Всего заработали" value={money(earned)} className="col-span-2 md:col-span-1" />
+      <div className="mt-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi label="Помыто машин" value={String(cars)} />
+        <Kpi label="Всего заработали" value={money(earned)} />
         <Kpi label="Выплачено за период" value={money(paid)} />
         <Kpi label="Общий долг на сегодня" value={money(owed)} tone={owed > 0 ? "alert" : "ok"} />
       </div>
 
       <section className="mt-3 rounded-xl border border-border bg-background p-4">
         <h2 className="font-semibold">Расчёт по мойщикам</h2>
-        <p className="mt-1 text-sm text-muted-foreground">30% от суммы услуг: бонусы не уменьшают начисление, компенсация паркинга уменьшает</p>
-        <div className="mt-3 hidden grid-cols-[1.2fr_1fr_1fr_1.2fr] gap-4 border-b border-border pb-2 text-xs text-muted-foreground md:grid">
-          <span>Мойщик</span><span>Заработал</span><span>Выплачено</span><span>Должны на сегодня</span>
+        <p className="mt-1 text-sm text-muted-foreground">30% от суммы услуг: бонусы и скидки не уменьшают начисление, компенсация паркинга уменьшает</p>
+        <div className="mt-3 hidden grid-cols-[1.2fr_0.7fr_1fr_1fr_1.2fr] gap-4 border-b border-border pb-2 text-xs text-muted-foreground md:grid">
+          <span>Мойщик</span><span>Машин</span><span>Заработал</span><span>Выплачено</span><span>Должны на сегодня</span>
         </div>
         {washers.map((washer) => (
-          <article key={washer.washer} aria-label={`Мойщик ${washer.washer}`} className="grid grid-cols-3 items-center gap-3 border-b border-border py-4 last:border-0 md:grid-cols-[1.2fr_1fr_1fr_1.2fr] md:gap-4">
-            <h3 className="col-span-3 text-base font-semibold md:col-span-1 md:font-medium">{washer.washer}</h3>
+          <article key={washer.washer} aria-label={`Мойщик ${washer.washer}`} className="grid grid-cols-2 items-center gap-3 border-b border-border py-4 last:border-0 md:grid-cols-[1.2fr_0.7fr_1fr_1fr_1.2fr] md:gap-4">
+            <h3 className="col-span-2 text-base font-semibold md:col-span-1 md:font-medium">{washer.washer}</h3>
+            <Value label="Машин" value={String(washer.cars)} />
             <Value label="Заработал" value={money(washer.earned)} />
             <Value label="Выплачено" value={money(washer.paid)} />
             <Value label="Должны" value={money(washer.owed)} tone={washer.owed > 0 ? "alert" : "ok"} />

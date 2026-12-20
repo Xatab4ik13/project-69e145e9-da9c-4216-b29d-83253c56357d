@@ -3,6 +3,7 @@ import type { Booking, CrmRole } from "./types";
 import type { BoxBlock } from "./box-blocks";
 import type { CatalogService } from "./services";
 import type { FinOp, PlanOverrides } from "./finance";
+import type { CashState, CashTake } from "./cash";
 
 /** Same-origin by default: Caddy forwards /api on every domain to the API service. */
 const BASE = (import.meta.env["VITE_API_URL"] as string | undefined) ?? "/api/v1";
@@ -68,6 +69,11 @@ export const api = {
     request<{ booking: Booking }>(`/crm/bookings/${id}/car`, json("PUT", { markId, modelId })).then((r) => r.booking),
   setParkingCompensation: (id: string, enabled: boolean) =>
     request<{ booking: Booking }>(`/crm/bookings/${id}/parking`, json("PUT", { enabled })).then((r) => r.booking),
+  setDiscount: (id: string, amount: number) =>
+    request<{ booking: Booking }>(`/crm/bookings/${id}/discount`, json("PUT", { amount })).then((r) => r.booking),
+  cash: () => request<CashState>("/crm/cash"),
+  takeCash: (take: CashTake) => request<CashState>("/crm/cash/take", json("POST", take)),
+  countCash: (amount: number) => request<CashState>("/crm/cash/count", json("POST", { amount })),
   blocks: (from: string, to: string) => request<{ blocks: BoxBlock[] }>(`/crm/blocks?from=${from}&to=${to}`).then((r) => r.blocks),
   createBlock: (b: Omit<BoxBlock, "id">) => request<{ block: BoxBlock }>("/crm/blocks", json("POST", b)).then((r) => r.block),
   removeBlock: (id: string) => request<{ ok: true }>(`/crm/blocks/${id}`, { method: "DELETE" }),

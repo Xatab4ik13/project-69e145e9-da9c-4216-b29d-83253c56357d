@@ -12,6 +12,7 @@ import { AdminClients } from "@/components/crm/AdminClients";
 import { AdminDashboard, MobileDashboard } from "@/components/crm/AdminDashboard";
 import { AdminFinance } from "@/components/crm/AdminFinance";
 import { AdminWashers } from "@/components/crm/AdminWashers";
+import { AdminCash } from "@/components/crm/AdminCash";
 import { AdminNotifications } from "@/components/crm/AdminNotifications";
 import { AdminApp } from "@/components/crm/AdminApp";
 import { AdminWeekSchedule } from "@/components/crm/AdminWeekSchedule";
@@ -83,7 +84,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   }, [role]);
   useEffect(() => { window.sessionStorage.setItem("crm-section", section); }, [section]);
   useEffect(() => { window.sessionStorage.setItem("crm-schedule-view", scheduleView); }, [scheduleView]);
-  const ownerScreen = section === "dashboard" || section === "finance" || section === "washers" || section === "loyalty" || section === "clients";
+  const ownerScreen = section === "dashboard" || section === "finance" || section === "washers" || section === "cash" || section === "loyalty" || section === "clients";
   useEffect(() => {
     if (!ownerScreen) return;
     let alive = true;
@@ -143,6 +144,10 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const editing = bookings.find((b) => b.id === editingId) ?? null;
   const phoneEditing = bookings.find((b) => b.id === phoneEditingId) ?? null;
   const carEditing = bookings.find((b) => b.id === carEditingId) ?? null;
+  const saveDiscount = async (id: string, amount: number) => {
+    const saved = await api.setDiscount(id, amount);
+    setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
+  };
   const saveParking = async (id: string, enabled: boolean) => {
     const saved = await api.setParkingCompensation(id, enabled);
     setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
@@ -173,7 +178,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
     <div className="fixed inset-0 flex flex-col overflow-hidden bg-background text-sm text-foreground md:flex-row">
       <MobileAdminHeader role={role} />
       <Sidebar section={section} onChange={changeSection} role={role} onLogout={onLogout} />
-      {section === "dashboard" ? <AdminDashboard bookings={financeBookings} ops={ops} overrides={overrides} today={today} /> : section === "finance" ? null : section === "notifications" ? <AdminNotifications today={DEMO_TODAY} /> : section === "app" ? <AdminApp /> : section === "washers" ? <AdminWashers bookings={financeBookings} ops={ops} today={today} /> : section === "services" ? <AdminServices role={role} /> : section === "clients" ? (
+      {section === "dashboard" ? <AdminDashboard bookings={financeBookings} ops={ops} overrides={overrides} today={today} /> : section === "finance" ? null : section === "notifications" ? <AdminNotifications today={DEMO_TODAY} /> : section === "app" ? <AdminApp /> : section === "washers" ? <AdminWashers bookings={financeBookings} ops={ops} today={today} /> : section === "cash" ? <AdminCash bookings={financeBookings} today={today} role={role} onChanged={() => { void api.finance().then((f) => { setOps(f.ops); setOverrides(f.overrides); }, () => {}); }} /> : section === "services" ? <AdminServices role={role} /> : section === "clients" ? (
         <AdminClients
           bookings={financeBookings}
           today={today}
@@ -294,6 +299,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onEditPhone={() => setPhoneEditingId(selected.id)}
           onEditCar={() => setCarEditingId(selected.id)}
           onParking={(enabled) => saveParking(selected.id, enabled)}
+          onDiscount={(amount) => saveDiscount(selected.id, amount)}
         />
       )}
 
@@ -310,6 +316,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onEditPhone={() => setPhoneEditingId(selected.id)}
           onEditCar={() => setCarEditingId(selected.id)}
           onParking={(enabled) => saveParking(selected.id, enabled)}
+          onDiscount={(amount) => saveDiscount(selected.id, amount)}
         />
       )}
 
@@ -393,13 +400,14 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   );
 }
 
-type AdminSection = "schedule" | "clients" | "services" | "loyalty" | "washers" | "dashboard" | "finance" | "notifications" | "app";
+type AdminSection = "schedule" | "clients" | "services" | "loyalty" | "washers" | "cash" | "dashboard" | "finance" | "notifications" | "app";
 
 /** Owner sees everything the manager sees, plus his own screens (Уведомления — soon). */
 const SECTION_ITEMS: Record<CrmRole, { label: string; icon: typeof CalendarDays; target?: AdminSection }[]> = {
   admin: [
     { label: "Расписание", icon: CalendarDays, target: "schedule" },
     { label: "Мойщики", icon: HandCoins, target: "washers" },
+    { label: "Касса", icon: Banknote, target: "cash" },
     { label: "Клиенты", icon: User, target: "clients" },
     { label: "Лояльность", icon: Star, target: "loyalty" },
     { label: "Услуги", icon: Wrench, target: "services" },
@@ -408,6 +416,7 @@ const SECTION_ITEMS: Record<CrmRole, { label: string; icon: typeof CalendarDays;
     { label: "Дашборд", icon: LayoutDashboard, target: "dashboard" },
     { label: "Расписание", icon: CalendarDays, target: "schedule" },
     { label: "Мойщики", icon: HandCoins, target: "washers" },
+    { label: "Касса", icon: Banknote, target: "cash" },
     { label: "Клиенты", icon: User, target: "clients" },
     { label: "Лояльность", icon: Star, target: "loyalty" },
     { label: "Услуги", icon: Wrench, target: "services" },
@@ -639,11 +648,13 @@ function Legend() {
   );
 }
 
-function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onEditCar, onParking, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onEditCar: () => void; onParking: (enabled: boolean) => Promise<void>; mobile?: boolean }) {
+function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onEditCar, onParking, onDiscount, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onEditCar: () => void; onParking: (enabled: boolean) => Promise<void>; onDiscount: (amount: number) => Promise<void>; mobile?: boolean }) {
   const { today, nowMin } = useWashClock();
   const [method, setMethod] = useState<PaymentMethod>(b.paymentMethod ?? "terminal");
   const [washer, setWasher] = useState<string | null>(b.washer ?? null);
   const [parkingBusy, setParkingBusy] = useState(false);
+  const [discount, setDiscount] = useState(b.discount ? String(b.discount) : "");
+  const [discountBusy, setDiscountBusy] = useState(false);
   const [actionError, setActionError] = useState("");
   const sum = total(b);
   const state = bookingState(b, today, nowMin);
@@ -735,6 +746,25 @@ function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPh
               {b.parking ? <Check className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
               {b.parking ? "Выключить компенсацию паркинга" : "Компенсация за паркинг · −100 ₽"}
             </button>
+          )}
+          {(b.discount ?? 0) > 0 && <p className="mt-2 flex items-center justify-between gap-3 text-crm"><span>Скидка</span><span>−{rub(b.discount ?? 0)}</span></p>}
+          {b.wash === "done" && b.payment !== "paid" && (
+            <form
+              className="mt-3 grid grid-cols-[minmax(0,1fr)_auto] items-end gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setDiscountBusy(true);
+                setActionError("");
+                onDiscount(Number(discount) || 0).catch((err: Error) => setActionError(err.message)).finally(() => setDiscountBusy(false));
+              }}
+            >
+              <label className="block text-sm text-muted-foreground">
+                Скидка, ₽
+                <input aria-label="Скидка" inputMode="numeric" value={discount} placeholder="0" onChange={(e) => setDiscount(e.target.value.replace(/\D/g, "").slice(0, 7))}
+                  className="mt-1 h-11 w-full rounded-lg border border-border bg-background px-3 text-base tabular-nums text-foreground outline-none focus:border-crm" />
+              </label>
+              <button type="submit" disabled={discountBusy || (Number(discount) || 0) === (b.discount ?? 0)} className="h-11 rounded-lg border border-border px-4 font-semibold disabled:opacity-50">Применить</button>
+            </form>
           )}
           {actionError && <p role="alert" className="mt-2 text-sm text-destructive">{actionError}</p>}
           {onDelete && (

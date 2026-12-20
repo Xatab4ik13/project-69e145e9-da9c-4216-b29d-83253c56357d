@@ -9,8 +9,9 @@ export const PARKING_COMPENSATION = 100;
 /** New orders compensate parking unless the remaining check cannot cover the fixed amount. */
 export const defaultParkingCompensation = (b: Pick<Booking, "services" | "bonus">) =>
   checkTotal(b) - (b.bonus ?? 0) >= PARKING_COMPENSATION ? PARKING_COMPENSATION : 0;
-/** Money the client actually pays: the check minus bonuses and the optional parking compensation. */
-export const total = (b: Pick<Booking, "services" | "bonus" | "parking">) => checkTotal(b) - (b.bonus ?? 0) - (b.parking ?? 0);
+/** Money the client actually pays: the check minus bonuses, the optional parking compensation and the discount. */
+export const total = (b: Pick<Booking, "services" | "bonus" | "parking" | "discount">) =>
+  checkTotal(b) - (b.bonus ?? 0) - (b.parking ?? 0) - (b.discount ?? 0);
 
 export const fmtTime = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

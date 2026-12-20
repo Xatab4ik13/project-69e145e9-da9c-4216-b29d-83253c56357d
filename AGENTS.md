@@ -47,3 +47,4 @@ use the editor.
 - New public and CRM orders explicitly initialize parking compensation through defaultParkingCompensation; existing rows and explicit opt-outs are never reinitialized, so old bills and paid history remain unchanged.
 - Yandex Metrika and Webmaster tag live in src/lib/metrika.ts, injected from __root head and skipped on the CRM host and /admin — so CRM staff traffic stays out of site stats.
 - Box blocks have their own box_blocks table and enter availability only via withBlocks() (src/lib/crm/box-blocks.ts), never as bookings — reports stay order-only.
+- Cash drawer balance is computed server-side (cashState) from cash_counts + bookings.paid_at + finance_ops.cash; cash takes are ordinary finance_ops — so finance and washer debt never diverge from the drawer.

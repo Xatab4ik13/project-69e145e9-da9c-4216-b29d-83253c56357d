@@ -15,6 +15,8 @@ import { notifyClient } from "./rustore";
 import { tbankConfigured, tbankInit, verifyNotification } from "./tbank";
 import { eventForChange } from "../../src/lib/crm/client-push";
 import { LOYALTY, loyaltyBalance, loyaltyFromBookings, maxRedemption, type LoyaltyAccount } from "../../src/lib/crm/loyalty";
+import { cashBalance } from "../../src/lib/crm/cash";
+import { WASHERS } from "../../src/lib/crm/finance";
 import { newBookingPush } from "../../src/lib/crm/crm-push";
 import type { Booking } from "../../src/lib/crm/types";
 
@@ -106,7 +108,7 @@ type Row = {
   id: string; date: string; box: number; start_min: number; duration: number; car: string; car_type: string; phone: string;
   source: Booking["source"]; package_name: string; services: Booking["services"] | string; wash: Booking["wash"]; confirmed: boolean;
   payment: Booking["payment"]; payment_method: Booking["paymentMethod"] | null; washer: string | null; bonus?: number | null;
-  parking_compensation?: number | null;
+  parking_compensation?: number | null; discount?: number | null; paid_at?: Date | string | null;
   started_min?: number | null; finished_min?: number | null; planned_duration?: number | null; cls?: 1 | 2 | 3 | 4 | null;
 };
 
@@ -118,6 +120,7 @@ export const toBooking = (r: Row): Booking => ({
   wash: r.wash, confirmed: r.confirmed, payment: r.payment,
   ...(r.payment_method ? { paymentMethod: r.payment_method } : {}), ...(r.washer ? { washer: r.washer } : {}), ...(r.bonus ? { bonus: r.bonus } : {}),
   ...(r.parking_compensation ? { parking: r.parking_compensation } : {}),
+  ...(r.discount ? { discount: r.discount } : {}),
   ...(r.started_min != null && r.finished_min != null && r.finished_min > r.started_min ? { washMinutes: r.finished_min - r.started_min } : {}),
   ...(r.planned_duration ? { plannedDuration: r.planned_duration } : {}),
 });
@@ -458,9 +461,9 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       const check = b.services.reduce((s, l) => s + l.price, 0);
       const available = (await bonusBalance(tx, phone)) + (b.bonus ?? 0);
       if (data.bonus > maxRedemption(check, available)) return "bonus" as const;
-      if (check - data.bonus - (b.parking ?? 0) < 0) return "amount" as const;
+      if (check - data.bonus - (b.parking ?? 0) - (b.discount ?? 0) < 0) return "amount" as const;
       await tx`update bookings set bonus = ${data.bonus}, updated_at = now() where id = ${id}`;
-      return { bonus: data.bonus, toPay: check - data.bonus - (b.parking ?? 0) };
+      return { bonus: data.bonus, toPay: check - data.bonus - (b.parking ?? 0) - (b.discount ?? 0) };
     });
     if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
     if (result === "closed") return c.json({ error: "Запись уже оплачена или отменена" }, 409);
@@ -538,9 +541,9 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const [p] = await sql`update payments set status = ${status}, updated_at = now() where order_id = ${orderId} returning booking_id, amount`;
     if (p && status === "CONFIRMED" && n.Success !== false && Number(n.Amount) === Number(p.amount)) {
       // An old bank link must not settle an invoice whose services or bonuses changed after it was issued.
-      await sql`update bookings b set payment = 'paid', payment_method = 'app', updated_at = now()
+      await sql`update bookings b set payment = 'paid', payment_method = 'app', paid_at = now(), updated_at = now()
         where b.id = ${p.booking_id} and b.payment = 'awaiting'
-          and (coalesce((select sum((line ->> 'price')::int) from jsonb_array_elements(b.services) line), 0) - coalesce(b.bonus, 0) - coalesce(b.parking_compensation, 0)) * 100 = ${Number(p.amount)}`;
+          and (coalesce((select sum((line ->> 'price')::int) from jsonb_array_elements(b.services) line), 0) - coalesce(b.bonus, 0) - coalesce(b.parking_compensation, 0) - coalesce(b.discount, 0)) * 100 = ${Number(p.amount)}`;
     }
     return c.text("OK");
   });
@@ -752,7 +755,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       const duration = b.wash === "done" ? b.duration : data.duration;
       if (!withinHours(b.start, data.duration)) return "time" as const;
       if ((b.bonus ?? 0) > maxRedemption(checkTotal(data), Number.MAX_SAFE_INTEGER)) return "bonus" as const;
-      if (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0) < 0) return "amount" as const;
+      if (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0) - (b.discount ?? 0) < 0) return "amount" as const;
       const conflict = findConflict(await dayBookings(tx, b.date), { date: b.date, box: b.box, start: b.start, duration }, b.id);
       const nextCls = data.cls ?? b.cls ?? null;
       const [row] = await tx`update bookings set duration = ${duration}, planned_duration = ${b.wash === "done" ? data.duration : cur.planned_duration ?? null}, package_name = ${data.packageName}, cls = ${nextCls},
@@ -762,7 +765,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
         await rememberClient(tx, b.phone, b.car, b.carType, data.cls);
         await tx`update client_cars set class_override = true, cls = ${data.cls} where phone = ${b.phone} and lower(car) = lower(${b.car.trim()})`;
       }
-      const amount = (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0)) * 100;
+      const amount = (checkTotal(data) - (b.bonus ?? 0) - (b.parking ?? 0) - (b.discount ?? 0)) * 100;
       if (b.payment === "awaiting") await tx`update payments set status = 'REPLACED', updated_at = now()
         where booking_id = ${id.data} and amount <> ${amount} and status in ('NEW', 'FORM_SHOWED')`;
       return toBooking(row as Row);
@@ -771,7 +774,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     if (result === "closed") return c.json({ error: "Оплаченную или отменённую запись нельзя редактировать" }, 409);
     if (result === "time") return c.json({ error: "Мойка закончится после закрытия. Уменьшите длительность." }, 409);
     if (result === "bonus") return c.json({ error: "При новой сумме выбранные бонусы превышают 20% чека. Увеличьте сумму услуг." }, 409);
-    if (result === "amount") return c.json({ error: "Бонусы и компенсация превышают новую сумму услуг." }, 409);
+    if (result === "amount") return c.json({ error: "Бонусы, компенсация и скидка превышают новую сумму услуг." }, 409);
     return c.json({ booking: result });
   });
 
@@ -835,7 +838,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       if (b.payment === "paid" || b.wash === "cancelled") return "closed" as const;
       if (b.wash !== "done") return "stage" as const;
       const parking = data.enabled ? PARKING_COMPENSATION : 0;
-      if (checkTotal(b) - (b.bonus ?? 0) - parking < 0) return "amount" as const;
+      if (checkTotal(b) - (b.bonus ?? 0) - parking - (b.discount ?? 0) < 0) return "amount" as const;
       const [updated] = (await tx`update bookings set parking_compensation = ${parking}, updated_at = now() where id = ${id.data} returning *`) as Row[];
       const next = toBooking(updated);
       if (b.payment === "awaiting") await tx`update payments set status = 'REPLACED', updated_at = now()
@@ -846,6 +849,31 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     if (result === "closed") return c.json({ error: "После оплаты компенсацию изменить нельзя" }, 409);
     if (result === "stage") return c.json({ error: "Компенсация доступна на этапе оплаты готовой мойки" }, 409);
     if (result === "amount") return c.json({ error: "Компенсация больше оставшейся суммы к оплате" }, 409);
+    return c.json({ booking: result });
+  });
+
+  /** Discount in rubles at the payment stage: the client pays less, the washer's 30% stays on the full price. */
+  app.put("/crm/bookings/:id/discount", async (c) => {
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    const data = await body(c, z.object({ amount: z.number().int().min(0).max(1_000_000) }));
+    if (!id.success || !data) return c.json({ error: "Укажите скидку целым числом рублей" }, 400);
+    const result = await sql.begin(async (tx) => {
+      const [row] = (await tx`select * from bookings where id = ${id.data} for update`) as Row[];
+      if (!row) return "missing" as const;
+      const b = toBooking(row);
+      if (b.payment === "paid" || b.wash === "cancelled") return "closed" as const;
+      if (b.wash !== "done") return "stage" as const;
+      if (checkTotal(b) - (b.bonus ?? 0) - (b.parking ?? 0) - data.amount < 0) return "amount" as const;
+      const [updated] = (await tx`update bookings set discount = ${data.amount}, updated_at = now() where id = ${id.data} returning *`) as Row[];
+      const next = toBooking(updated);
+      if (b.payment === "awaiting") await tx`update payments set status = 'REPLACED', updated_at = now()
+        where booking_id = ${id.data} and amount <> ${total(next) * 100} and status in ('NEW', 'FORM_SHOWED')`;
+      return next;
+    });
+    if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
+    if (result === "closed") return c.json({ error: "После оплаты скидку изменить нельзя" }, 409);
+    if (result === "stage") return c.json({ error: "Скидка ставится после завершения мойки" }, 409);
+    if (result === "amount") return c.json({ error: "Скидка больше оставшейся суммы к оплате" }, 409);
     return c.json({ booking: result });
   });
 
@@ -877,7 +905,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     }
     const row = (await sql`update bookings set wash = ${next.wash}, confirmed = ${next.confirmed}, payment = ${next.payment},
       payment_method = ${next.payment_method}, washer = ${next.washer}, started_min = ${started}, finished_min = ${finished},
-      duration = ${duration}, planned_duration = ${planned}, updated_at = now() where id = ${id.data} returning *`.catch(overlapAsNull))?.[0];
+      duration = ${duration}, planned_duration = ${planned}, paid_at = case when ${next.payment} = 'paid' then coalesce(paid_at, now()) else null end,
+      updated_at = now() where id = ${id.data} returning *`.catch(overlapAsNull))?.[0];
     if (!row) return c.json({ error: "Это время уже занято другой записью" }, 409);
     const updated = toBooking(row as Row);
     const event = eventForChange(b.wash, updated.wash);
@@ -886,10 +915,14 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   });
 
   // ---------- finance (dashboard, finance, washers) ----------
-  type OpRow = { id: string; date: string; kind: "expense" | "payout"; article: string | null; washer: string | null; name: string; amount: string };
+  type OpRow = { id: string; date: string; kind: "expense" | "payout"; article: string | null; washer: string | null; name: string; amount: string;
+    cash?: boolean | null; by_login?: string | null; comment?: string | null; created_at?: Date | string | null };
+  const iso = (d: Date | string) => new Date(d).toISOString();
   const toOp = (r: OpRow) => ({
     id: r.id, date: r.date, kind: r.kind, name: r.name, amount: Number(r.amount),
     ...(r.article ? { article: r.article } : {}), ...(r.washer ? { washer: r.washer } : {}),
+    ...(r.cash ? { cash: true } : {}), ...(r.by_login ? { by: r.by_login } : {}), ...(r.comment ? { comment: r.comment } : {}),
+    ...(r.created_at ? { at: iso(r.created_at) } : {}),
   });
   const ownerOnly = (c: Context<Env>) => (c.get("user").role === "owner" ? null : c.json({ error: "Это может только владелец" }, 403));
 
@@ -916,6 +949,61 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const [row] = await sql`insert into finance_ops (date, kind, article, washer, name, amount)
       values (${data.date}, ${data.kind}, ${data.article ?? null}, ${data.washer ?? null}, ${data.name}, ${data.amount}) returning *`;
     return c.json({ op: toOp(row as OpRow) }, 201);
+  });
+
+  // ---------- cash drawer: both roles see it and take cash, only the owner sets the counted amount ----------
+  type CountRow = { id: string; amount: string; by_login: string; created_at: Date | string };
+  const cashState = async (tx: SQL) => {
+    const counts = ((await tx`select * from cash_counts order by created_at desc limit 30`) as CountRow[])
+      .map((r) => ({ id: r.id, amount: Number(r.amount), at: iso(r.created_at), by: r.by_login }));
+    const count = counts[0] ?? null;
+    const since = count?.at ?? "1970-01-01T00:00:00.000Z";
+    const paid = (await tx`select * from bookings where payment = 'paid' and payment_method = 'cash' and paid_at > ${since}`) as Row[];
+    const takes = ((await tx`select * from finance_ops where cash and (created_at > ${since} or created_at > now() - interval '90 days')
+      order by created_at desc`) as OpRow[]).map(toOp);
+    const sums = cashBalance(count,
+      paid.filter((r) => r.paid_at).map((r) => ({ amount: total(toBooking(r)), at: iso(r.paid_at!) })),
+      takes.map((t) => ({ amount: t.amount, at: t.at ?? since })));
+    return { ...sums, count, takes, counts };
+  };
+  const cashLock = (tx: SQL) => tx`select pg_advisory_xact_lock(hashtext('cash'))`;
+
+  app.get("/crm/cash", async (c) => c.json(await cashState(sql)));
+
+  const cashAmount = z.number().int().positive().max(10_000_000);
+  app.post("/crm/cash/take", async (c) => {
+    const data = await body(c, z.discriminatedUnion("kind", [
+      z.object({ kind: z.literal("expense"), amount: cashAmount, comment: z.string().trim().min(1).max(300) }),
+      z.object({ kind: z.literal("payout"), amount: cashAmount, washer: z.enum(WASHERS), comment: z.string().trim().max(300).optional() }),
+      z.object({ kind: z.literal("admin"), amount: cashAmount, comment: z.string().trim().max(300).optional() }),
+    ]));
+    if (!data) return c.json({ error: "Укажите сумму, а для расхода — комментарий" }, 400);
+    const result = await sql.begin(async (tx) => {
+      await cashLock(tx);
+      const { balance } = await cashState(tx);
+      if (data.amount > balance) return balance;
+      const op = data.kind === "expense" ? { kind: "expense", article: "other", washer: null, name: data.comment }
+        : data.kind === "admin" ? { kind: "expense", article: "admin_salary", washer: null, name: "Зарплата администратора" }
+        : { kind: "payout", article: null, washer: data.washer, name: `Выплата: ${data.washer}` };
+      await tx`insert into finance_ops (date, kind, article, washer, name, amount, cash, by_login, comment)
+        values (${now().today}, ${op.kind}, ${op.article}, ${op.washer}, ${op.name}, ${data.amount}, true, ${c.get("user").login}, ${data.comment || null})`;
+      return cashState(tx);
+    });
+    if (typeof result === "number") return c.json({ error: `В кассе только ${result.toLocaleString("ru-RU")} ₽` }, 409);
+    return c.json(result, 201);
+  });
+
+  app.post("/crm/cash/count", async (c) => {
+    const denied = ownerOnly(c);
+    if (denied) return denied;
+    const data = await body(c, z.object({ amount: z.number().int().min(0).max(100_000_000) }));
+    if (!data) return c.json({ error: "Укажите сумму целым числом рублей" }, 400);
+    const state = await sql.begin(async (tx) => {
+      await cashLock(tx);
+      await tx`insert into cash_counts (amount, by_login) values (${data.amount}, ${c.get("user").login})`;
+      return cashState(tx);
+    });
+    return c.json(state, 201);
   });
 
   /** Closed box hours: both roles see them, only the owner sets and lifts them. Existing bookings are never touched. */

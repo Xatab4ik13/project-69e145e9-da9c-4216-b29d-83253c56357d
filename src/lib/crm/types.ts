@@ -36,6 +36,8 @@ export interface Booking {
   bonus?: number;
   /** Optional parking compensation in rubles: 0 or 100, already off the money total. */
   parking?: number;
+  /** Discount in rubles typed at payment: off the money total, but not off the washer's 30% base. */
+  discount?: number;
   /** Minutes the wash really took, set when it is finished. */
   washMinutes?: number;
   /** Planned length when an early finish shortened the booking. */

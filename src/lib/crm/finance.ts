@@ -66,6 +66,11 @@ export interface FinOp {
   washer?: string;
   name: string;
   amount: number;
+  /** Taken from the cash drawer: who took it, when, and the note. */
+  cash?: boolean;
+  by?: string;
+  at?: string;
+  comment?: string;
 }
 
 /** Per-month plan changes the owner typed in: { "2026-12": { rent: 100000 } }. */
@@ -140,10 +145,10 @@ export const fixedForPeriod = (p: Period, ops: FinOp[] = [], overrides: PlanOver
 export const paidIn = (list: Booking[], p: Period) =>
   list.filter((b) => inPeriod(b, p) && b.payment === "paid");
 
-/** Gross service revenue after bonuses; parking compensation is reported separately as an expense, not deducted twice. */
-export const revenueOf = (list: Booking[]) => list.reduce((s, b) => s + checkTotal(b) - (b.bonus ?? 0), 0);
+/** Gross service revenue after bonuses and discounts; parking compensation is reported separately as an expense, not deducted twice. */
+export const revenueOf = (list: Booking[]) => list.reduce((s, b) => s + checkTotal(b) - (b.bonus ?? 0) - (b.discount ?? 0), 0);
 
-/** Payroll base: loyalty bonuses stay the owner's cost, while parking compensation reduces the wash's value. */
+/** Payroll base: loyalty bonuses and discounts stay the owner's cost, while parking compensation reduces the wash's value. */
 export const washerPayrollBase = (b: Pick<Booking, "services" | "parking">) => checkTotal(b) - (b.parking ?? 0);
 
 export interface MethodTotals {
@@ -238,10 +243,12 @@ export function washerLedger(list: Booking[], ops: FinOp[], p: Period, upTo: str
   const all: Period = { from: "0000-01-01", to: upTo };
   const earnedIn = payrollBaseByWasher(list, p);
   const earnedAll = payrollBaseByWasher(list, all);
+  const cars = (w: string) => paidIn(list, p).filter((b) => b.washer === w).length;
   const paidSum = (w: string, q: Period) =>
     ops.filter((o) => o.kind === "payout" && o.washer === w && o.date >= q.from && o.date <= q.to).reduce((s, o) => s + o.amount, 0);
   return WASHERS.map((w) => ({
     washer: w,
+    cars: cars(w),
     orders: earnedIn[w] ?? 0,
     earned: (earnedIn[w] ?? 0) * WASHER_SHARE,
     paid: paidSum(w, p),

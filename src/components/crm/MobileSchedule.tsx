@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Bell, Building2, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, HandCoins, LayoutDashboard, Menu, Plus, Search, Star, User, Wallet, Wrench,
+  Banknote, Bell, Building2, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, HandCoins, LayoutDashboard, Menu, Plus, Search, Star, User, Wallet, Wrench,
   LogOut, Lock,
   Smartphone,
 } from "lucide-react";
@@ -14,7 +14,7 @@ import type { BoxBlock } from "@/lib/crm/box-blocks";
 import { STATE_LABEL } from "@/lib/crm/logic";
 
 export type MobileAdminSection =
-  | "schedule" | "clients" | "services" | "loyalty" | "washers" | "dashboard" | "finance" | "notifications" | "app";
+  | "schedule" | "clients" | "services" | "loyalty" | "washers" | "cash" | "dashboard" | "finance" | "notifications" | "app";
 
 type NavItem = { id: MobileAdminSection | "more"; label: string; Icon: typeof CalendarDays };
 type SheetItem = { id: MobileAdminSection; label: string; Icon: typeof CalendarDays; soon?: boolean };
@@ -38,10 +38,12 @@ const NAV: Record<CrmRole, NavItem[]> = {
 const MORE: Record<CrmRole, SheetItem[]> = {
   admin: [
     { id: "washers", label: "Мойщики", Icon: HandCoins },
+    { id: "cash", label: "Касса", Icon: Banknote },
     { id: "services", label: "Услуги", Icon: Wrench },
   ],
   owner: [
     { id: "washers", label: "Мойщики", Icon: HandCoins },
+    { id: "cash", label: "Касса", Icon: Banknote },
     { id: "loyalty", label: "Лояльность", Icon: Star },
     { id: "services", label: "Услуги", Icon: Wrench },
     { id: "finance", label: "Финансы", Icon: Wallet },
