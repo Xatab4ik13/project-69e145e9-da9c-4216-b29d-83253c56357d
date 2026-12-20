@@ -15,6 +15,7 @@ type CatalogModel = CarHit & { search: string; markName: string; markCyrillicNam
 
 async function get<T>(path: string): Promise<T> {
   const sep = path.includes("?") ? "&" : "?";
+  if (!token()) throw new Error("Cars Base не настроен");
   let res: Response;
   try {
     res = await fetch(`${BASE}${path}${sep}token=${encodeURIComponent(token())}`);
@@ -28,7 +29,7 @@ async function get<T>(path: string): Promise<T> {
 
 let full: { at: number; list: CatalogModel[] } | null = null;
 /** Tests only: forget the in-memory catalog so files do not leak it into each other. */
-export const resetCarCatalog = () => { full = null; };
+export const resetCarCatalog = () => { full = null; infoCache.clear(); };
 async function models() {
   if (full && Date.now() - full.at < DAY) return full.list;
   let data: FullMark[];
@@ -66,6 +67,28 @@ export async function carModels(markId: string) {
     .sort((a, b) => a.modelName.localeCompare(b.modelName, "ru", { numeric: true }));
 }
 
+/** Габарит из Cars Base в мм; пустое, нулевое и нечисловое значение — null. */
+const sizeMm = (v: unknown) => {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v.trim().replace(",", ".")) : Number.NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+
+/** Класс по названию машины из каталога («Марка Модель»); null — машины нет в каталоге или у модели нет кузовов. Бросает при сбое Cars Base. */
+export async function catalogClassOrThrow(carName: string): Promise<CarClass | null> {
+  const name = carName.trim().toLowerCase();
+  if (!name) return null;
+  const model = (await models()).find((m) => m.name.toLowerCase() === name);
+  if (!model) return null;
+  const info = await carInfo(model.modelId);
+  return info.body ? info.cls : null;
+}
+
+/** То же для новой записи: при сбое Cars Base — null, и запись идёт с классом из запроса. */
+export async function catalogClass(carName: string): Promise<CarClass | null> {
+  try { return await catalogClassOrThrow(carName); }
+  catch (e) { console.error("класс по каталогу:", e instanceof Error ? e.message : e); return null; }
+}
+
 const infoCache = new Map<string, { at: number; info: CarInfo }>();
 /** Класс по последнему поколению: берём основной (самый короткий) кузов, а не удлинённые версии. */
 export async function carInfo(modelId: string): Promise<CarInfo> {
@@ -84,9 +107,9 @@ async function loadInfo(modelId: string): Promise<CarInfo> {
   let best: CarInfo | null = null;
   for (const c of confs.slice(0, 6)) {
     const mod = (await get<{ data: { id: string }[] }>(`/modifications?configuration_id=${c.id}&pageSize=1`)).data[0];
-    const spec = mod ? (await get<{ data: { body_size?: string }[] }>(`/specifications?id=${encodeURIComponent(mod.id)}`)).data[0] : undefined;
-    const len = Number(spec?.body_size) || null;
-    const cls = carClass(c.body_type, len);
+    // Поля словаря /dic/specifications, группа «Размеры»: body_size — длина, width — ширина, height — высота (мм).
+    const spec = mod ? (await get<{ data: { body_size?: unknown; width?: unknown; height?: unknown }[] }>(`/specifications?id=${encodeURIComponent(mod.id)}`)).data[0] : undefined;
+    const cls = carClass(c.body_type, sizeMm(spec?.body_size), sizeMm(spec?.width), sizeMm(spec?.height));
     if (!best || cls < best.cls) best = { cls, body: c.name.replace(/\s*\d дв\..*$/, "").toLowerCase() };
   }
   const info = best ?? { cls: 1 as CarClass, body: "" };

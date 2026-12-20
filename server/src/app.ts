@@ -7,7 +7,7 @@ import { isBlockId, validBlock, withBlocks, type BoxBlock } from "../../src/lib/
 import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
 import { washNow } from "../../src/lib/crm/clock";
-import { carInfo, carMarks, carModels, logoFile, searchCars } from "./carsbase";
+import { carInfo, carMarks, carModels, catalogClass, logoFile, searchCars } from "./carsbase";
 import { notifyAll, vapidPublicKey } from "./push";
 import { sendTelegramCode } from "./telegram";
 import { sendSmsCode } from "./sms";
@@ -174,6 +174,9 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     return ([1, 2, 3, 4] as const).find((n) => n === Number(row?.cls)) ?? null;
   };
 
+  /** Класс для новой записи: ручной класс администратора, иначе актуальный по каталогу, иначе null (оставить присланный). */
+  const resolvedClass = async (tx: SQL, phone: string, car: string) => await savedClassOverride(tx, phone, car) ?? await catalogClass(car);
+
   // ---------- автомобили (Cars Base) ----------
   app.get("/cars/marks", async (c) => {
     try { return c.json({ marks: await carMarks() }); } catch (e) { console.error(e); return c.json({ error: "Каталог автомобилей недоступен" }, 502); }
@@ -205,7 +208,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const extras = (c.req.query("extras") ?? "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 20);
     const clsNum = Number(c.req.query("cls") ?? 1);
     const requestedCls = ([1, 2, 3, 4] as const).find((n) => n === clsNum) ?? 1;
-    const cls = await savedClassOverride(sql, c.req.query("phone") ?? "", c.req.query("car") ?? "") ?? requestedCls;
+    const cls = await resolvedClass(sql, c.req.query("phone") ?? "", c.req.query("car") ?? "") ?? requestedCls;
     const duration = catalogDuration(await loadCatalog(), c.req.query("pkg") ?? "", extras, cls);
     const { today, nowMin } = now();
     if (date.data < today || date.data > addDays(today, BOOK_AHEAD_DAYS)) return c.json({ duration, slots: [] });
@@ -240,7 +243,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   /** Creates a site/app booking in a free slot; null when the slot is gone, "bonus" when bonuses are not allowed. */
   const createPublicBooking = async (data: SiteData, source: "site" | "app", bonus = 0) => {
     const catalog = await loadCatalog();
-    const savedCls = await savedClassOverride(sql, data.phone, data.car);
+    const savedCls = await resolvedClass(sql, data.phone, data.car);
     if (savedCls) data = { ...data, cls: savedCls, services: data.services.map((line, index) => ({
       ...line, price: classPrice(catalog, index === 0 ? data.packageName : line.name, savedCls, line.price),
     })) };
@@ -585,7 +588,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     if (!phone) return noClient(c);
     const data = await body(c, z.object({ car: z.string().trim().min(2).max(100), carType: z.string().max(40).default("") }));
     if (!data) return c.json({ error: "Укажите автомобиль" }, 400);
-    const result = await sql.begin((tx) => rememberClient(tx, phone, data.car, data.carType, null));
+    const cls = await catalogClass(data.car);
+    const result = await sql.begin((tx) => rememberClient(tx, phone, data.car, data.carType, cls));
     if (!result) return c.json({ error: "Укажите автомобиль" }, 400);
     return c.json(result, 201);
   });
@@ -698,7 +702,7 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
   app.post("/crm/bookings", async (c) => {
     let data = await body(c, crmBookingSchema);
     if (!data) return c.json({ error: "Проверьте данные записи" }, 400);
-    const savedCls = await savedClassOverride(sql, data.phone, data.car);
+    const savedCls = await resolvedClass(sql, data.phone, data.car);
     if (savedCls) {
       const catalog = await loadCatalog();
       const extraNames = data.services.slice(1).map((line) => line.name);
