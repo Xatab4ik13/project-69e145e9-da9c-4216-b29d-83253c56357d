@@ -101,6 +101,8 @@ test("при сбое Cars Base запись не блокируется и ид
 });
 
 test("сохранённые автоматические категории пересчитываются один раз, ручные и заказы не трогаются", async () => {
+  const sleep = spyOn(Bun, "sleep").mockResolvedValue(undefined);
+  try {
   carsBase({ body_size: "4485", width: "1855", height: "1645" });
   const queries: { text: string; v: unknown[] }[] = [];
   const query = async (strings: TemplateStringsArray, ...v: unknown[]) => {
@@ -109,6 +111,9 @@ test("сохранённые автоматические категории п�
   };
   expect(await refreshSavedClasses(query as unknown as SQL)).toBe(2);
   expect(queries[0]!.text).toContain("cls_rule < 2 and not class_override");
+  expect(queries[0]!.v).toEqual([1]);
+  expect(sleep.mock.calls.every(([ms]) => ms === 1000)).toBe(true);
+  expect(sleep).toHaveBeenCalledTimes(5);
   const updates = queries.filter((q) => q.text.includes("update client_cars"));
   expect(updates.map((q) => [q.v[0], q.v[1]])).toEqual([[3, "Kia Sportage"], [null, "Самодельный багги"]]);
   expect(updates.every((q) => q.text.includes("not class_override") && q.text.includes("coalesce"))).toBe(true);
@@ -116,4 +121,5 @@ test("сохранённые автоматические категории п�
   carsBase("down");
   await expect(refreshSavedClasses(query as unknown as SQL)).rejects.toThrow();
   expect(await refreshSavedClasses(query as unknown as SQL).catch(() => "again")).toBe("again");
+  } finally { sleep.mockRestore(); }
 });

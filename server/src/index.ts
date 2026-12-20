@@ -11,6 +11,5 @@ Bun.serve({ port, hostname, fetch: app.fetch });
 setInterval(() => runReminders(sql).catch((e) => console.error("reminders", e)), 60_000);
 setInterval(() => runClientReminders(sql).catch((e) => console.error("client reminders", e)), 60_000);
 const refreshClasses = () => refreshSavedClasses(sql).catch((e) => console.error("class refresh", e instanceof Error ? e.message : e));
-void refreshClasses();
 setInterval(refreshClasses, 10 * 60_000);
 console.log(`Aquarius API on http://${hostname}:${port}`);
