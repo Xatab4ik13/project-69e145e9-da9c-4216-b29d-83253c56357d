@@ -146,6 +146,20 @@ function SiteFooter() {
           <p>Р/с {OPERATOR.account} в {OPERATOR.bank}</p>
           <p>БИК {OPERATOR.bik}, к/с {OPERATOR.corr}</p>
         </div>
+        <a
+          href="https://pinkbyte.pro/"
+          target="_blank"
+          rel="noopener"
+          className="shrink-0 self-center rounded-md transition-opacity hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-4"
+        >
+          <img
+            src="/images/pinkbyte-on-light.svg"
+            alt="Разработано в Pink Byte"
+            width={144}
+            height={44}
+            loading="lazy"
+          />
+        </a>
       </div>
     </footer>
   );
