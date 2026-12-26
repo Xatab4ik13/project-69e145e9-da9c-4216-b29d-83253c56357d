@@ -9,17 +9,38 @@ from stream import CONFIG, av, connect, frames
 
 os.umask(0o077)
 pending = CONFIG.with_suffix(".pending")
-if sys.argv[1:] == ["--resume"]:
+
+
+def save_pending(data):
+    with tempfile.NamedTemporaryFile(mode="w", dir=CONFIG.parent, delete=False) as f:
+        json.dump(data, f)
+    os.replace(f.name, pending)
+
+
+def port_number(value):
+    if not value.isdecimal() or not 1 <= int(value) <= 65535:
+        sys.exit("Неверный порт.")
+    return int(value)
+
+
+if sys.argv[1:2] == ["--resume"]:
+    if len(sys.argv) != 2 and not (len(sys.argv) == 4 and sys.argv[2] == "--port"):
+        sys.exit("configure.py --resume [--port PORT]")
     if not pending.is_file() or pending.stat().st_mode & 0o077:
         sys.exit("Нет незавершённой настройки.")
     config = json.loads(pending.read_text())
+    if len(sys.argv) == 4:
+        # A port change may only target the original recorder address.
+        address = ipaddress.IPv4Address(config["endpoint"].split(":")[0])
+        config["endpoint"] = f"{address}:{port_number(sys.argv[3])}"
+        save_pending(config)
 else:
     if not sys.stdin.isatty():
         sys.exit("Запустите в интерактивном терминале.")
+    if len(sys.argv) not in (3, 4):
+        sys.exit("configure.py IPv4 PORT [USER]")
     address = ipaddress.IPv4Address(sys.argv[1])
-    port = int(sys.argv[2])
-    if not 1 <= port <= 65535:
-        sys.exit("Неверный порт.")
+    port = port_number(sys.argv[2])
     user = sys.argv[3] if len(sys.argv) == 4 else input("Логин для просмотра камер Hikvision: ").strip()
     if not user or user.lower() == "admin":
         sys.exit("Создайте отдельного пользователя с правом просмотра.")
@@ -28,9 +49,7 @@ else:
         sys.exit("Пустой пароль.")
     config = dict(endpoint=f"{address}:{port}", user=user, password=password)
     CONFIG.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", dir=CONFIG.parent, delete=False) as f:
-        json.dump(config, f)
-    os.replace(f.name, pending)
+    save_pending(config)
 
 phase = "RTSP"
 try:
