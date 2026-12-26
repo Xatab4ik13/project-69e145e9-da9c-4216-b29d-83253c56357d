@@ -47,7 +47,11 @@ export type CarMark = { id: string; name: string; cyrillicName: string };
 export type CarModel = CarHit & { modelName: string; cyrillicName: string };
 export const carLogoUrl = (markId: string) => `${BASE}/cars/logo/${encodeURIComponent(markId)}`;
 
+export type CameraList = { channels: number[]; status: "configured" | "unconfigured" | "rejected" };
+export const cameraPlaylist = (channel: number) => BASE + "/crm/cameras/" + channel + "/index.m3u8";
+
 export const api = {
+  cameras: () => request<CameraList>("/crm/cameras"),
   carMarks: () => request<{ marks: CarMark[] }>("/cars/marks").then((r) => r.marks),
   carModels: (markId: string) => request<{ models: CarModel[] }>(`/cars/models?mark=${encodeURIComponent(markId)}`).then((r) => r.models),
   searchCars: (q: string) => request<{ cars: CarHit[] }>(`/cars/search?q=${encodeURIComponent(q)}`).then((r) => r.cars),

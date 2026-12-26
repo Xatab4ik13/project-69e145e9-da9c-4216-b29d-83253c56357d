@@ -46,6 +46,25 @@ d("Aquarius API", () => {
     expect(await (await call("/auth/me", {}, await login("admin"))).json()).toEqual({ login: "admin", role: "admin" });
   });
 
+  test("camera list, playlists and fragments require a live owner session", async () => {
+    const admin = await login("admin");
+    const owner = await login("owner");
+    const paths = ["/crm/cameras", "/crm/cameras/1/index.m3u8", "/crm/cameras/1/seg1798312416.ts"];
+    for (const path of paths) {
+      expect((await call(path)).status).toBe(401);
+      expect((await call(path, {}, admin)).status).toBe(403);
+    }
+    const res = await call(paths[0], {}, owner);
+    expect(res.status).toBe(200);
+    expect((await res.json()).channels).toEqual([1, 2, 3, 4, 5, 7, 9]);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    for (const suffix of ["6/index.m3u8", "01/index.m3u8", "1/other.ts", "9/seg123.ts", "1/..%2Findex.m3u8"]) {
+      expect((await call("/crm/cameras/" + suffix, {}, owner)).status).toBe(404);
+    }
+    await call("/auth/logout", { method: "POST" }, owner);
+    for (const path of paths) expect((await call(path, {}, owner)).status).toBe(401);
+  });
+
   test("only the owner saves the price list", async () => {
     const body = JSON.stringify({ catalog: [] });
     expect((await call("/crm/prices", { method: "PUT", body }, await login("admin"))).status).toBe(403);

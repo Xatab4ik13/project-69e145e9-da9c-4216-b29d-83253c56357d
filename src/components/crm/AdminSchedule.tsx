@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight, Banknote, Bell, Building2, Calendar, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp,
+  ArrowRight, Banknote, Bell, Building2, Calendar, CalendarDays, Cctv, Check, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, CircleHelp,
   Clock, CreditCard, HandCoins, LayoutDashboard, Lock, LogOut, Pencil, Phone, Plus, Search, Smartphone, Star, User, Wallet, Wrench, X,
 } from "lucide-react";
 import { aquarius_logo as logo } from "@/assets/images";
@@ -12,6 +12,7 @@ import { AdminClients } from "@/components/crm/AdminClients";
 import { AdminDashboard, MobileDashboard } from "@/components/crm/AdminDashboard";
 import { AdminFinance } from "@/components/crm/AdminFinance";
 import { AdminWashers } from "@/components/crm/AdminWashers";
+import { AdminCameras } from "@/components/crm/AdminCameras";
 import { AdminCash } from "@/components/crm/AdminCash";
 import { AdminNotifications } from "@/components/crm/AdminNotifications";
 import { AdminApp } from "@/components/crm/AdminApp";
@@ -80,7 +81,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   useEffect(() => {
     const saved = window.sessionStorage.getItem("crm-section") as AdminSection | null;
     const view = window.sessionStorage.getItem("crm-schedule-view");
-    if (saved && (role === "owner" || !["dashboard", "finance", "washers", "app"].includes(saved))) setSection(saved);
+    if (saved && (role === "owner" || !["dashboard", "finance", "washers", "app", "cameras"].includes(saved))) setSection(saved);
     if (view === "day" || view === "week") setScheduleView(view);
   }, [role]);
   useEffect(() => { window.sessionStorage.setItem("crm-section", section); }, [section]);
@@ -169,6 +170,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
     );
   };
   const changeSection = (next: AdminSection) => {
+    if (next === "cameras" && role !== "owner") return;
     if (next === "loyalty") setLoyaltyClientId(null);
     setMobileOrderOpen(false);
     setSection(next);
@@ -184,7 +186,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
     <div className="fixed inset-0 flex flex-col overflow-hidden bg-background text-sm text-foreground md:flex-row">
       <MobileAdminHeader role={role} />
       <Sidebar section={section} onChange={changeSection} role={role} onLogout={onLogout} />
-      {section === "dashboard" ? <AdminDashboard bookings={financeBookings} ops={ops} overrides={overrides} today={today} /> : section === "finance" ? null : section === "notifications" ? <AdminNotifications today={DEMO_TODAY} /> : section === "app" ? <AdminApp /> : section === "washers" ? <AdminWashers bookings={financeBookings} ops={ops} today={today} /> : section === "cash" ? <AdminCash bookings={financeBookings} today={today} role={role} onChanged={() => { void api.finance().then((f) => { setOps(f.ops); setOverrides(f.overrides); }, () => {}); }} /> : section === "services" ? <AdminServices role={role} /> : section === "clients" ? (
+      {section === "cameras" && role === "owner" ? <AdminCameras /> : section === "dashboard" ? <AdminDashboard bookings={financeBookings} ops={ops} overrides={overrides} today={today} /> : section === "finance" ? null : section === "notifications" ? <AdminNotifications today={DEMO_TODAY} /> : section === "app" ? <AdminApp /> : section === "washers" ? <AdminWashers bookings={financeBookings} ops={ops} today={today} /> : section === "cash" ? <AdminCash bookings={financeBookings} today={today} role={role} onChanged={() => { void api.finance().then((f) => { setOps(f.ops); setOverrides(f.overrides); }, () => {}); }} /> : section === "services" ? <AdminServices role={role} /> : section === "clients" ? (
         <AdminClients
           bookings={financeBookings}
           today={today}
@@ -408,7 +410,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   );
 }
 
-type AdminSection = "schedule" | "clients" | "services" | "loyalty" | "washers" | "cash" | "dashboard" | "finance" | "notifications" | "app";
+type AdminSection = "schedule" | "clients" | "services" | "loyalty" | "washers" | "cash" | "dashboard" | "finance" | "notifications" | "app" | "cameras";
 
 /** Owner sees everything the manager sees, plus his own screens (Уведомления — soon). */
 const SECTION_ITEMS: Record<CrmRole, { label: string; icon: typeof CalendarDays; target?: AdminSection }[]> = {
@@ -422,6 +424,7 @@ const SECTION_ITEMS: Record<CrmRole, { label: string; icon: typeof CalendarDays;
   ],
   owner: [
     { label: "Дашборд", icon: LayoutDashboard, target: "dashboard" },
+    { label: "Камеры", icon: Cctv, target: "cameras" },
     { label: "Расписание", icon: CalendarDays, target: "schedule" },
     { label: "Мойщики", icon: HandCoins, target: "washers" },
     { label: "Касса", icon: Banknote, target: "cash" },
@@ -445,7 +448,7 @@ function Sidebar({
   onLogout: () => void;
 }) {
   return (
-    <aside className="hidden w-56 shrink-0 flex-col border-r border-border bg-crm-surface px-3 py-5 md:flex">
+    <aside className="hidden w-56 shrink-0 flex-col overflow-y-auto border-r border-border bg-crm-surface px-3 py-5 md:flex">
       <div className="px-2">
         <img src={logo.url} alt="Aquarius" width={160} height={62} className="h-11 w-auto" />
         <p className="mt-3 text-muted-foreground">Управление мойкой</p>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Banknote, Bell, Building2, CalendarDays, ChevronLeft, ChevronRight, CircleAlert, HandCoins, LayoutDashboard, Menu, Plus, Search, Star, User, Wallet, Wrench,
+  Banknote, Bell, Building2, CalendarDays, Cctv, ChevronLeft, ChevronRight, CircleAlert, HandCoins, LayoutDashboard, Menu, Plus, Search, Star, User, Wallet, Wrench,
   LogOut, Lock,
   Smartphone,
 } from "lucide-react";
@@ -14,12 +14,11 @@ import type { BoxBlock } from "@/lib/crm/box-blocks";
 import { STATE_LABEL } from "@/lib/crm/logic";
 
 export type MobileAdminSection =
-  | "schedule" | "clients" | "services" | "loyalty" | "washers" | "cash" | "dashboard" | "finance" | "notifications" | "app";
+  | "schedule" | "clients" | "services" | "loyalty" | "washers" | "cash" | "dashboard" | "finance" | "notifications" | "app" | "cameras";
 
 type NavItem = { id: MobileAdminSection | "more"; label: string; Icon: typeof CalendarDays };
 type SheetItem = { id: MobileAdminSection; label: string; Icon: typeof CalendarDays; soon?: boolean };
 
-/** Four buttons fit the phone: the owner gets Дашборд in the bar, the rest goes under «Ещё». */
 const NAV: Record<CrmRole, NavItem[]> = {
   admin: [
     { id: "schedule", label: "Расписание", Icon: CalendarDays },
@@ -31,6 +30,7 @@ const NAV: Record<CrmRole, NavItem[]> = {
     { id: "dashboard", label: "Дашборд", Icon: LayoutDashboard },
     { id: "schedule", label: "Расписание", Icon: CalendarDays },
     { id: "clients", label: "Клиенты", Icon: User },
+    { id: "cameras", label: "Камеры", Icon: Cctv },
     { id: "more", label: "Ещё", Icon: Menu },
   ],
 };
@@ -80,7 +80,7 @@ export function MobileAdminNavigation({
 
   return (
     <>
-      <nav aria-label="Разделы CRM" className="grid shrink-0 grid-cols-4 border-t border-border bg-background px-2 py-2 md:hidden">
+      <nav aria-label="Разделы CRM" className={`grid shrink-0 border-t border-border bg-background px-1 py-2 md:hidden ${role === "owner" ? "grid-cols-[1.05fr_1.2fr_1fr_1fr_.75fr]" : "grid-cols-4"}`}>
         {NAV[role].map(({ id, label, Icon }) => {
           const active = id === "more" ? moreOpen : section === id;
           return (
@@ -92,7 +92,7 @@ export function MobileAdminNavigation({
               className={`flex min-h-11 min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-1.5 text-xs ${active ? "bg-crm-soft font-semibold text-crm" : "text-muted-foreground"}`}
             >
               <Icon className="h-5 w-5 shrink-0" />
-              <span className="truncate">{label}</span>
+              <span className="max-w-full truncate max-[365px]:text-[10px] max-[430px]:text-[11px]">{label}</span>
             </button>
           );
         })}
@@ -100,7 +100,7 @@ export function MobileAdminNavigation({
 
       {moreOpen && (
         <div className="fixed inset-0 z-50 flex items-end bg-foreground/40 md:hidden" onClick={() => setMoreOpen(false)}>
-          <div className="w-full rounded-t-2xl border-t border-border bg-background px-4 pb-6 pt-3" onClick={(e) => e.stopPropagation()}>
+          <div className="max-h-[90dvh] w-full overflow-y-auto rounded-t-2xl border-t border-border bg-background px-4 pb-6 pt-3" onClick={(e) => e.stopPropagation()}>
             <span className="mx-auto block h-1 w-10 rounded-full bg-muted" />
             <p className="mt-3 text-sm font-semibold text-muted-foreground">Разделы</p>
             <div className="mt-1 space-y-1">

@@ -1,3 +1,4 @@
+import { cameraMedia, cameraStatus, channels } from "./cameras";
 import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
@@ -963,6 +964,18 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     ...(r.created_at ? { at: iso(r.created_at) } : {}),
   });
   const ownerOnly = (c: Context<Env>) => (c.get("user").role === "owner" ? null : c.json({ error: "Это может только владелец" }, 403));
+
+  app.use("/crm/cameras/*", async (c, next) => {
+    const denied = ownerOnly(c);
+    if (denied) return denied;
+    c.header("Cache-Control", "private, no-store");
+    c.header("Cross-Origin-Resource-Policy", "same-origin");
+    c.header("X-Content-Type-Options", "nosniff");
+    await next();
+  });
+  app.get("/crm/cameras", (c) => c.json({ channels, status: cameraStatus() }));
+  app.get("/crm/cameras/:channel/:file", (c) =>
+    cameraMedia(c.req.param("channel"), c.req.param("file"), c.req.raw.signal));
 
   app.get("/crm/finance", async (c) => {
     const ops = (await sql`select * from finance_ops order by date, created_at`) as OpRow[];
