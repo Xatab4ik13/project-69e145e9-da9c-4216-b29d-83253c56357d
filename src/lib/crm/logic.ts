@@ -1,4 +1,4 @@
-import type { Booking, PaymentMethod } from "./types";
+import type { Booking, InPersonPayment, PaymentMethod } from "./types";
 
 export const OPEN_MIN = 10 * 60;
 export const CLOSE_MIN = 22 * 60;
@@ -12,6 +12,13 @@ export const defaultParkingCompensation = (b: Pick<Booking, "services" | "bonus"
 /** Money the client actually pays: the check minus bonuses, the optional parking compensation and the discount. */
 export const total = (b: Pick<Booking, "services" | "bonus" | "parking" | "discount">) =>
   checkTotal(b) - (b.bonus ?? 0) - (b.parking ?? 0) - (b.discount ?? 0);
+
+/** Only a settled payment taken at the wash can be corrected in CRM. */
+export function correctablePayment(b: Booking): InPersonPayment | null {
+  if (b.wash !== "done" || b.payment !== "paid") return null;
+  if (b.paymentMethod !== "cash" && b.paymentMethod !== "terminal") return null;
+  return { paymentMethod: b.paymentMethod, discount: b.discount ?? 0 };
+}
 
 export const fmtTime = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

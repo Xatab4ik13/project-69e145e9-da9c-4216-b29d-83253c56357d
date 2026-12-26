@@ -2,7 +2,7 @@ import { Hono, type Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { z } from "zod";
 import type { SQL } from "bun";
-import { checkTotal, defaultParkingCompensation, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours, canBookPast } from "../../src/lib/crm/logic";
+import { checkTotal, correctablePayment, defaultParkingCompensation, finishTiming, total, PARKING_COMPENSATION, CLOSE_MIN, OPEN_MIN, addDays, findConflict, isPastSlot, smartSlots, withinHours, canBookPast } from "../../src/lib/crm/logic";
 import { isBlockId, validBlock, withBlocks, type BoxBlock } from "../../src/lib/crm/box-blocks";
 import { MIN_WASH_MIN, PACKAGES, catalogDuration, classPrice } from "../../src/lib/crm/booking-rules";
 import { DEFAULT_SERVICE_CATALOG } from "../../src/lib/crm/services";
@@ -871,9 +871,44 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       return next;
     });
     if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
-    if (result === "closed") return c.json({ error: "После оплаты скидку изменить нельзя" }, 409);
+    if (result === "closed") return c.json({ error: "Заказ уже оплачен или отменён. Обновите карточку заказа." }, 409);
     if (result === "stage") return c.json({ error: "Скидка ставится после завершения мойки" }, 409);
     if (result === "amount") return c.json({ error: "Скидка больше оставшейся суммы к оплате" }, 409);
+    return c.json({ booking: result });
+  });
+
+  const cashLock = (tx: SQL) => tx`select pg_advisory_xact_lock(hashtext('cash'))`;
+  const inPersonPayment = z.object({
+    paymentMethod: z.enum(["cash", "terminal"]),
+    discount: z.number().int().min(0).max(1_000_000),
+  }).strict();
+
+  // Keep paid_at so a past payment never re-enters the drawer after a count.
+  app.put("/crm/bookings/:id/payment", async (c) => {
+    const id = z.string().uuid().safeParse(c.req.param("id"));
+    if (!id.success) return c.json({ error: "Неверная запись" }, 400);
+    const data = await body(c, z.object({ previous: inPersonPayment, next: inPersonPayment }).strict());
+    if (!data) return c.json({ error: "Укажите наличные или терминал и скидку в целых рублях" }, 400);
+    const { previous, next } = data;
+    const result = await sql.begin(async (tx) => {
+      await cashLock(tx);
+      const [row] = (await tx`select * from bookings where id = ${id.data} for update`) as Row[];
+      if (!row) return "missing" as const;
+      const b = toBooking(row);
+      const current = correctablePayment(b);
+      if (!current) return "closed" as const;
+      if (current.paymentMethod !== previous.paymentMethod || current.discount !== previous.discount)
+        return "changed" as const;
+      if (total({ ...b, discount: next.discount }) < 0) return "amount" as const;
+      const [updated] = await tx`update bookings set payment_method = ${next.paymentMethod},
+        discount = ${next.discount}, updated_at = now() where id = ${id.data} returning *`;
+      return toBooking(updated as Row);
+    });
+    if (result === "missing") return c.json({ error: "Запись не найдена" }, 404);
+    if (result === "closed") return c.json({ error: "Исправить можно только завершённую мойку, оплаченную наличными или через терминал" }, 409);
+    if (result === "changed") return c.json({ error: "Оплату уже изменили. Обновите карточку и проверьте сумму." }, 409);
+    if (result === "amount") return c.json({ error: "Скидка больше суммы после вычета бонусов и паркинга" }, 409);
+    console.info("crm.payment.corrected", { bookingId: id.data, by: c.get("user").login, previous, next });
     return c.json({ booking: result });
   });
 
@@ -891,6 +926,8 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       payment_method: data.paymentMethod === undefined ? b.paymentMethod ?? null : data.paymentMethod,
       washer: data.washer === undefined ? b.washer ?? null : data.washer,
     };
+    if (b.payment === "paid" && (next.payment !== "paid" || next.payment_method !== (b.paymentMethod ?? null)))
+      return c.json({ error: "Оплата уже принята. Обновите карточку заказа." }, 409);
     if (next.payment === "paid" && b.payment !== "paid" && (next.payment_method === "terminal" || next.payment_method === "cash") && !next.washer)
       return c.json({ error: "Укажите мойщика" }, 400);
     const { today, nowMin } = now();
@@ -906,8 +943,9 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
     const row = (await sql`update bookings set wash = ${next.wash}, confirmed = ${next.confirmed}, payment = ${next.payment},
       payment_method = ${next.payment_method}, washer = ${next.washer}, started_min = ${started}, finished_min = ${finished},
       duration = ${duration}, planned_duration = ${planned}, paid_at = case when ${next.payment} = 'paid' then coalesce(paid_at, now()) else null end,
-      updated_at = now() where id = ${id.data} returning *`.catch(overlapAsNull))?.[0];
-    if (!row) return c.json({ error: "Это время уже занято другой записью" }, 409);
+      updated_at = now() where id = ${id.data} and payment = ${b.payment}
+      and payment_method is not distinct from ${b.paymentMethod ?? null} returning *`.catch(overlapAsNull))?.[0];
+    if (!row) return c.json({ error: "Запись или занятость бокса изменились. Обновите расписание." }, 409);
     const updated = toBooking(row as Row);
     const event = eventForChange(b.wash, updated.wash);
     if (event) void notifyClient(sql, event, updated).catch((e) => console.error("rustore", e));
@@ -966,7 +1004,6 @@ export function createApp(sql: SQL, opts: { secureCookie: boolean; now?: () => D
       takes.map((t) => ({ amount: t.amount, at: t.at ?? since })));
     return { ...sums, count, takes, counts };
   };
-  const cashLock = (tx: SQL) => tx`select pg_advisory_xact_lock(hashtext('cash'))`;
 
   app.get("/crm/cash", async (c) => c.json(await cashState(sql)));
 

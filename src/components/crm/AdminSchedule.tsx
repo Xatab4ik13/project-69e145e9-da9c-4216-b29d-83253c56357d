@@ -18,6 +18,7 @@ import { AdminApp } from "@/components/crm/AdminApp";
 import { AdminWeekSchedule } from "@/components/crm/AdminWeekSchedule";
 import { AdminNotificationIndicator } from "@/components/crm/AdminNotificationIndicator";
 import { EditBookingDialog } from "@/components/crm/EditBookingDialog";
+import { PaymentCorrection } from "@/components/crm/PaymentCorrection";
 import { EditPhoneDialog } from "@/components/crm/EditPhoneDialog";
 import { CarPickerDialog } from "@/components/crm/CarPickerDialog";
 import { BoxBlockDialog } from "@/components/crm/BoxBlockDialog";
@@ -144,6 +145,11 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
   const editing = bookings.find((b) => b.id === editingId) ?? null;
   const phoneEditing = bookings.find((b) => b.id === phoneEditingId) ?? null;
   const carEditing = bookings.find((b) => b.id === carEditingId) ?? null;
+  const paymentSaved = (saved: Booking) => {
+    const replace = (list: Booking[]) => list.map((b) => b.id === saved.id ? saved : b);
+    setBookings(replace);
+    setHistory(replace);
+  };
   const saveDiscount = async (id: string, amount: number) => {
     const saved = await api.setDiscount(id, amount);
     setBookings((list) => list.map((b) => b.id === saved.id ? saved : b));
@@ -299,6 +305,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onEditPhone={() => setPhoneEditingId(selected.id)}
           onEditCar={() => setCarEditingId(selected.id)}
           onParking={(enabled) => saveParking(selected.id, enabled)}
+          onPaymentSaved={paymentSaved}
           onDiscount={(amount) => saveDiscount(selected.id, amount)}
         />
       )}
@@ -316,6 +323,7 @@ export function AdminSchedule({ role, onLogout }: { role: CrmRole; onLogout: () 
           onEditPhone={() => setPhoneEditingId(selected.id)}
           onEditCar={() => setCarEditingId(selected.id)}
           onParking={(enabled) => saveParking(selected.id, enabled)}
+          onPaymentSaved={paymentSaved}
           onDiscount={(amount) => saveDiscount(selected.id, amount)}
         />
       )}
@@ -648,7 +656,7 @@ function Legend() {
   );
 }
 
-function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onEditCar, onParking, onDiscount, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onEditCar: () => void; onParking: (enabled: boolean) => Promise<void>; onDiscount: (amount: number) => Promise<void>; mobile?: boolean }) {
+function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPhone, onEditCar, onParking, onDiscount, onPaymentSaved, mobile = false }: { b: Booking; onClose: () => void; onCancel: () => void; onDelete?: () => Promise<void>; onUpdate: (fn: (b: Booking) => Booking) => void; onEdit: () => void; onEditPhone: () => void; onEditCar: () => void; onParking: (enabled: boolean) => Promise<void>; onDiscount: (amount: number) => Promise<void>; onPaymentSaved: (saved: Booking) => void; mobile?: boolean }) {
   const { today, nowMin } = useWashClock();
   const [method, setMethod] = useState<PaymentMethod>(b.paymentMethod ?? "terminal");
   const [washer, setWasher] = useState<string | null>(b.washer ?? null);
@@ -730,6 +738,7 @@ function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPh
               <li key={`${i}-${s.name}`} className="flex items-start justify-between gap-3"><span className="min-w-0 break-words">{s.name}</span><span className="shrink-0 whitespace-nowrap">{rub(s.price)}</span></li>
             ))}
           </ul>
+          {(b.bonus ?? 0) > 0 && <p className="mt-2 flex items-center justify-between gap-3 text-crm"><span>Оплата бонусами</span><span>−{rub(b.bonus ?? 0)}</span></p>}
           {(b.parking ?? 0) > 0 && <p className="mt-2 flex items-center justify-between gap-3 text-crm"><span>Компенсация за паркинг</span><span>−100 ₽</span></p>}
           {b.wash === "done" && b.payment !== "paid" && (
             <button
@@ -832,6 +841,7 @@ function OrderPanel({ b, onClose, onCancel, onDelete, onUpdate, onEdit, onEditPh
               <p className="mt-1">{METHOD_LABEL[b.paymentMethod!]} · {rub(sum)}{b.washer ? ` · ${b.washer}` : ""}</p>
             </div>
           )}
+          <PaymentCorrection booking={b} onSaved={onPaymentSaved} />
           {b.wash === "done" && b.payment === "paid" && !b.washer && (
             <div className="mt-3 rounded-lg border-2 border-crm-alert-foreground bg-crm-alert p-3 text-crm-alert-foreground">
               <p className="flex items-center gap-2 text-base font-bold uppercase"><CircleAlert className="h-5 w-5 shrink-0" /> Нужно указать мойщика</p>

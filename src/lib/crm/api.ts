@@ -1,5 +1,5 @@
 import type { LoyaltyAccount } from "./loyalty";
-import type { Booking, CrmRole } from "./types";
+import type { Booking, CrmRole, InPersonPayment } from "./types";
 import type { BoxBlock } from "./box-blocks";
 import type { CatalogService } from "./services";
 import type { FinOp, PlanOverrides } from "./finance";
@@ -71,6 +71,8 @@ export const api = {
     request<{ booking: Booking }>(`/crm/bookings/${id}/parking`, json("PUT", { enabled })).then((r) => r.booking),
   setDiscount: (id: string, amount: number) =>
     request<{ booking: Booking }>(`/crm/bookings/${id}/discount`, json("PUT", { amount })).then((r) => r.booking),
+  correctPayment: (id: string, previous: InPersonPayment, next: InPersonPayment) =>
+    request<{ booking: Booking }>(`/crm/bookings/${id}/payment`, json("PUT", { previous, next })).then((r) => r.booking),
   cash: () => request<CashState>("/crm/cash"),
   takeCash: (take: CashTake) => request<CashState>("/crm/cash/take", json("POST", take)),
   countCash: (amount: number) => request<CashState>("/crm/cash/count", json("POST", { amount })),

@@ -2,6 +2,7 @@ export type BookingSource = "site" | "app" | "admin";
 export type WashStatus = "scheduled" | "in_progress" | "done" | "cancelled";
 export type PaymentStatus = "unpaid" | "awaiting" | "paid";
 export type PaymentMethod = "terminal" | "cash" | "app";
+export type InPersonPayment = { paymentMethod: "cash" | "terminal"; discount: number };
 
 export interface ServiceLine {
   name: string;

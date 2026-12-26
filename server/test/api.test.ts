@@ -1,7 +1,7 @@
 // Needs a throwaway database: TEST_DATABASE_URL=postgres://... bun test
 import { beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "../src/app";
 import { tbankToken } from "../src/tbank";
@@ -25,7 +25,9 @@ d("Aquarius API", () => {
 
   beforeAll(async () => {
     await sql.unsafe("drop schema public cascade; create schema public;");
-    for (const f of ["001_init.sql", "002_no_overlap.sql", "003_finance.sql", "004_push.sql", "005_client_auth.sql", "006_client_cars.sql", "007_bonus.sql", "008_client_push.sql", "009_payments.sql", "010_clients.sql", "011_clients_no_name.sql", "012_client_push_platform.sql", "013_wash_actual.sql", "014_edit_unpaid.sql", "015_phone_class_parking.sql"]) await sql.unsafe(readFileSync(join(import.meta.dir, "..", "migrations", f), "utf8"));
+    const dir = join(import.meta.dir, "..", "migrations");
+    for (const f of readdirSync(dir).filter((file) => file.endsWith(".sql")).sort())
+      await sql.unsafe(readFileSync(join(dir, f), "utf8"));
     const hash = await Bun.password.hash("secret123");
     await sql`insert into users (login, password_hash, role) values ('owner', ${hash}, 'owner'), ('admin', ${hash}, 'admin')`;
   });
@@ -251,6 +253,74 @@ d("Aquarius API", () => {
     expect((await call(`/crm/bookings/${booking.id}/parking`, { method: "PUT", body: JSON.stringify({ enabled: false }) }, cookie)).status).toBe(409);
     const [paid] = await sql`select parking_compensation from bookings where id = ${booking.id}`;
     expect(paid.parking_compensation).toBe(100);
+  });
+
+  test("оплаченную мойку можно исправить без повторного прихода в кассу", async () => {
+    const admin = await login("admin");
+    const owner = await login("owner");
+    const count = async (amount: number) =>
+      call("/crm/cash/count", { method: "POST", body: JSON.stringify({ amount }) }, owner);
+    const balance = async () => (await (await call("/crm/cash", {}, admin)).json()).balance;
+    await count(500);
+    const [receipt] = await sql`insert into bookings
+      (date, box, start_min, duration, car, source, package_name, services, wash, confirmed, washer,
+       payment, payment_method, bonus, parking_compensation, paid_at)
+      values ('2026-11-29', 1, 720, 50, 'Kia Rio', 'site', 'Комфорт', '[{"name":"Комфорт","price":2000}]',
+        'done', true, 'Рома', 'paid', 'cash', 200, 100, now()) returning id, paid_at`;
+    const path = `/crm/bookings/${receipt.id}`;
+    const correct = (previous: unknown, next: unknown, cookie = admin) =>
+      call(path + "/payment", { method: "PUT", body: JSON.stringify({ previous, next }) }, cookie);
+    const cash = { paymentMethod: "cash", discount: 0 };
+    const terminal = { paymentMethod: "terminal", discount: 100 };
+    expect(await balance()).toBe(2200);
+    expect((await correct(cash, terminal, "")).status).toBe(401);
+    for (const discount of [-1, 0.5, "20"])
+      expect((await correct(cash, { ...cash, discount })).status).toBe(400);
+    expect((await correct(cash, { ...cash, paymentMethod: "app" })).status).toBe(400);
+    expect((await correct(cash, { ...cash, discount: 1701 })).status).toBe(409);
+    const saved = await correct(cash, terminal);
+    expect(saved.status).toBe(200);
+    expect((await saved.json()).booking).toMatchObject({
+      wash: "done", payment: "paid", paymentMethod: "terminal", discount: 100,
+      washer: "Рома", bonus: 200, parking: 100, duration: 50,
+    });
+    expect(await balance()).toBe(500);
+    expect((await correct(cash, { ...cash, discount: 350 }, owner)).status).toBe(409);
+    const stale = await call(path, { method: "PATCH", body: JSON.stringify({ paymentMethod: "cash" }) }, admin);
+    expect(stale.status).toBe(409);
+    const discounted = { ...cash, discount: 250 };
+    expect((await correct(terminal, discounted, owner)).status).toBe(200);
+    expect(await balance()).toBe(1950);
+    expect((await correct(discounted, cash)).status).toBe(200);
+    expect(await balance()).toBe(2200);
+    await count(800);
+    expect((await correct(cash, terminal)).status).toBe(200);
+    expect((await correct(terminal, cash)).status).toBe(200);
+    expect(await balance()).toBe(800);
+    const [final] = await sql`select payment_method, paid_at, discount from bookings where id = ${receipt.id}`;
+    expect(final).toMatchObject({ paid_at: receipt.paid_at, discount: 0, payment_method: "cash" });
+    const competing = await Promise.all([correct(cash, terminal), correct(cash, discounted, owner)]);
+    expect(competing.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  test("корректировка не затрагивает приложение, незавершённые и неоплаченные заказы", async () => {
+    const cookie = await login("admin");
+    const [row] = await sql`insert into bookings
+      (date, box, start_min, duration, car, source, package_name, services, wash, payment, payment_method)
+      values ('2026-11-29', 2, 720, 50, 'Kia Rio', 'app', 'Комфорт', '[{"name":"Комфорт","price":1600}]',
+        'done', 'paid', 'app') returning id`;
+    const path = `/crm/bookings/${row.id}`;
+    const previous = { paymentMethod: "cash", discount: 0 };
+    const next = { paymentMethod: "terminal", discount: 100 };
+    const correct = () => call(path + "/payment", { method: "PUT", body: JSON.stringify({ previous, next }) }, cookie);
+    expect((await correct()).status).toBe(409);
+    expect((await call(path, { method: "PATCH", body: JSON.stringify({ paymentMethod: "cash" }) }, cookie)).status).toBe(409);
+    const [unchanged] = await sql`select payment_method, discount from bookings where id = ${row.id}`;
+    expect(unchanged).toMatchObject({ payment_method: "app", discount: 0 });
+    for (const [wash, payment] of [["done", "unpaid"], ["done", "awaiting"], ["cancelled", "paid"], ["in_progress", "paid"]]) {
+      await sql`update bookings set source = 'admin', wash = ${wash}, payment = ${payment}, payment_method = 'cash' where id = ${row.id}`;
+      expect((await correct()).status).toBe(409);
+    }
   });
 });
 
