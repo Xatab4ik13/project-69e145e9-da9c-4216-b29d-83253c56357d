@@ -24,14 +24,16 @@ def port_number(value):
 
 
 if sys.argv[1:2] == ["--resume"]:
-    if len(sys.argv) != 2 and not (len(sys.argv) == 4 and sys.argv[2] == "--port"):
-        sys.exit("configure.py --resume [--port PORT]")
+    if len(sys.argv) != 2 and not (len(sys.argv) == 4 and sys.argv[2] in ("--port", "--tunnel-port")):
+        sys.exit("configure.py --resume [--port PORT | --tunnel-port PORT]")
     if not pending.is_file() or pending.stat().st_mode & 0o077:
         sys.exit("Нет незавершённой настройки.")
     config = json.loads(pending.read_text())
     if len(sys.argv) == 4:
-        # A port change may only target the original recorder address.
+        # Only the original host or an explicitly selected loopback tunnel.
         address = ipaddress.IPv4Address(config["endpoint"].split(":")[0])
+        if sys.argv[2] == "--tunnel-port":
+            address = ipaddress.IPv4Address("127.0.0.1")
         config["endpoint"] = f"{address}:{port_number(sys.argv[3])}"
         save_pending(config)
 else:
