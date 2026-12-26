@@ -23,10 +23,25 @@ def connect(config, channel):
     endpoint = config["endpoint"]
     return av.open(
         f"rtsp://{user}:{password}@{endpoint}/Streaming/Channels/{channel}02",
-        format="rtsp", mode="r", timeout=(6.0, 6.0),
+        format="rtsp", mode="r", timeout=(12.0, 10.0),
         options={"rtsp_transport": "tcp", "allowed_media_types": "video",
-                 "analyzeduration": "750000", "probesize": "131072"},
+                 "analyzeduration": "2000000", "probesize": "524288"},
     )
+
+
+def frames(source):
+    # When opening a live source mid-GOP, wait for the first usable frame.
+    source.streams.video[0].thread_count = 1
+    last_frame = time.monotonic()
+    for packet in source.demux(video=0):
+        if time.monotonic() - last_frame > 12:
+            raise TimeoutError()
+        try:
+            for frame in packet.decode():
+                last_frame = time.monotonic()
+                yield frame
+        except av.error.InvalidDataError:
+            continue
 
 
 def stream(frames, target):
@@ -90,8 +105,7 @@ def run(channel, target):
             blocked.touch(mode=0o600)
             return 3
     with source:
-        source.streams.video[0].thread_count = 1
-        stream(source.decode(video=0), target)
+        stream(frames(source), target)
     return 0
 
 

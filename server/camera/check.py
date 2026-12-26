@@ -2,12 +2,12 @@
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from stream import stream, av
+from stream import stream, av, frames
 
 with TemporaryDirectory() as temp:
     target = Path(temp)
     with av.open("testsrc2=size=960x576:rate=12:duration=11", format="lavfi") as source:
-        stream(source.decode(video=0), target)
+        stream(frames(source), target)
     playlist = (target / "index.m3u8").read_text()
     segments = [name for name in playlist.splitlines() if not name.startswith("#")]
     assert len(segments) == 7 and all(item.startswith("seg") and item.endswith(".ts") for item in segments)
